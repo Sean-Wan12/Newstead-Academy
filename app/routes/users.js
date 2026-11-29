@@ -15,7 +15,7 @@ const { check } = require('../lib/validate');
 const { hashSecret, passwordProblem, pinProblem, tempPassword } = require('../lib/passwords');
 const { destroySessionsFor, clearActingUser } = require('../lib/sessions');
 const { requireAdmin, isOwner, isAdminFor, deny } = require('../lib/permissions');
-const { newId, mustGet, publicUser, audit } = require('../lib/records');
+const { newId, change, mustGet, publicUser, audit } = require('../lib/records');
 const { ADMINS, created } = require('./_util');
 
 const ROLES = ['owner', 'admin', 'teacher'];
@@ -51,7 +51,7 @@ async function checkAssignment(p, v) {
 }
 
 async function emailTaken(email, exceptId) {
-  return (await getStore().query('users', u => u.email === email && u.id !== exceptId && !u.deleted)).length > 0;
+  return (await getStore().query('users', { email }, u => u.id !== exceptId && !u.deleted)).length > 0;
 }
 
 async function list({ p, query }) {
@@ -82,11 +82,14 @@ async function update({ p, params, body }) {
   if (v.email && await emailTaken(v.email, u.id)) fail(409, 'Another account already uses that email');
   if (u.id === p.id && (next.active === false || next.role !== u.role)) fail(400, 'You cannot deactivate or change the role of your own account');
   if (u.role === 'owner' && (next.role !== 'owner' || next.active === false)) {
-    const owners = await store.query('users', x => x.role === 'owner' && x.active && !x.deleted);
+    const owners = await store.query('users', { role: 'owner', active: true }, x => !x.deleted);
     if (owners.length < 2) fail(400, 'There must always be at least one active owner');
   }
-  Object.assign(u, next, { updatedAt: new Date().toISOString(), updatedBy: p.actor });
-  await store.put('users', u);
+  const rev = check(body, { rev: { type: 'int', min: 0 } }).rev;
+  // Only the fields being edited are written, onto the latest stored copy, so a password reset or
+  // sign-in at the same moment is not undone (and an edit from a stale screen is refused)
+  const saved = await change('users', u.id, r => { Object.assign(r, v, { updatedAt: new Date().toISOString(), updatedBy: p.actor }); if (next.role === 'owner') { r.locationIds = []; r.roomIds = []; } else if (next.role === 'admin') r.roomIds = []; }, { what: 'Account', rev });
+  Object.assign(u, saved);
   if (v.active === false || v.role || v.locationIds) { await destroySessionsFor('user', u.id); await clearActingUser(u.id); }
   else if (v.roomIds) await clearActingUser(u.id);   // no longer recording on the tablet of a room they left
   await audit(p.actor, 'update', 'users', u.id, 'Edited ' + Object.keys(v).join(', '), (u.locationIds || [])[0] || null);
