@@ -380,3 +380,207 @@ The admin suite (`tests/run.sh unit` and `tests/run.sh e2e`) still passes 97 of 
   - Neither has multi-instance behaviour: rate limits and concurrent writes.
 - **Real devices:** iPad Safari and Android tablets (PIN pad, `<dialog>`, on-screen keyboard), and printing.
 - **Screen readers:** checked by role and label in code only; not tested with VoiceOver or NVDA.
+
+---
+
+# Phase 3: deploy readiness (Vercel + Supabase)
+
+Date: 29 November 2026. Scope: the hosted version of `app/`, on its own public URL:
+- `api/index.js` (the one Vercel function) and the handlers in `routes/`
+- the Supabase adapter `lib/storage/supabase.js` and `db/schema.sql`
+- first-run `/setup` and the demo data
+- the sign-in limits (`lib/login-policy.js`, `lib/rate-limit.js`)
+- atomic changes with stale checks (`lib/records.js`)
+- the midnight shift close (`lib/shifts.js`)
+- the polling refresh
+
+Without a real Supabase project, Vercel account or deployment, the hosted mode was run on this machine:
+- the mock PostgREST (`app/dev/mock-postgrest.js`)
+- two app servers sharing it, run as on Vercel (`VERCEL=1`, so client addresses come from `x-vercel-forwarded-for`)
+- the test clock
+- two Chrome browsers
+
+All data is fake.
+
+## Summary
+
+- **6 bugs found and fixed** in `app/`: 3 high, 2 medium, 1 low. Each has a regression test, and each of those tests failed on the builder's version (copied before my changes) and passes now. I also fixed one flaky test of my own.
+- **Checked and correct:**
+  - The setup token compare is constant-time.
+  - Only one owner can ever be created, even with 10 setups at once across two servers.
+  - Setup is closed once an owner exists.
+  - Demo data needs the owner.
+  - The README demo passwords are refused when hosted.
+  - Misconfigured hosted servers refuse to start.
+  - The client address cannot be spoofed with `X-Forwarded-For`.
+  - Counters are shared by both servers.
+  - Stale edits are refused through the other server.
+  - Writes through both servers at once lose nothing.
+  - Refresh never wipes typing.
+  - `vercel.json` rewrites and headers are right.
+  - The service key goes only to `SUPABASE_URL`.
+  - RLS and grants in `schema.sql` lock out the public keys.
+- **New coverage:**
+  - Route coverage updated to 66 routes.
+  - Permission tests for the 3 new routes.
+  - The whole app suite now also runs on the mock Supabase database (`tests/run.sh app-supabase`).
+- **Results:** 0 failures in all of these:
+
+| Part | Pass |
+|---|---|
+| Admin unit tests | 43 |
+| Admin end-to-end tests | 54 |
+| App unit tests | 16 |
+| App API and browser tests, JSON storage | 160 |
+| The same on the mock Supabase (1 skip: crash test for JSON files only) | 159 |
+| **Total** | **432** |
+
+## Bugs found and fixed
+
+Line numbers are in the builder's version before the fix.
+
+### H1. High: a burst of parallel guesses got past every limit (passwords, tablet PINs, setup code)
+
+- **Steps to reproduce:** send 30 wrong passwords for one account at the same moment, split across two servers. All 30 were checked (401); the limits allow 5.
+- **Why it matters:**
+  - For PINs, the same burst can try a big share of the 10,000 possible 4-digit PINs at once, so any educator at a tablet could find a supervisor's PIN in seconds.
+  - On Vercel, many requests run in parallel, so this is the normal way to attack.
+- **Root cause:** each limit was checked first and counted only after the slow scrypt check, so every request in a burst passed the check before any failure was saved:
+  - `passwordLogin` (`routes/auth.js:28–43`)
+  - `pinUnlock` (`routes/auth.js:136–145`)
+  - `setupOwner` (`routes/setup.js:39, 48`)
+- **Fix:** a new `take(key)` in `lib/rate-limit.js` checks and counts in one atomic database update, before the password, PIN or code is checked. `beginAttempt()` in `lib/login-policy.js` uses it for sign-in and the current-password checks. A correct password takes back its count from the address limit and clears the account and pair counters. A correct PIN takes back only its own count. If too many writes on one counter collide, the request is refused, never let through.
+- **Regression tests:** `test_9_REGRESSION_a_burst_of_parallel_guesses_gets_only_the_free_attempts`, `test_12_pin_guesses_are_limited_across_servers_and_in_parallel`, `test_2_setup_token_guesses_are_limited_per_address_even_in_parallel` (all in `test_hosted.py`).
+
+### H2. High: an attack on the owner's account kept the owner out
+
+- **Steps to reproduce:** from 16 different addresses, try wrong passwords for the owner's email. Then the owner, with the right password, gets "Too many attempts". Each further wrong guess renews the wait, so one guess every 2 minutes keeps the owner out for good. This is the lockout issue #6 was meant to fix.
+- **Root cause:** `loginWait()` (`lib/login-policy.js:30`) applied the per-account wait to every browser and address.
+- **Fix:** a browser that has signed in to an account before carries a signed cookie, `__Secure-na_known`:
+  - It is an HMAC of the account name under `SESSION_SECRET`, HttpOnly, SameSite=Strict, sent only to `/api/auth`, kept 180 days.
+  - That browser skips the per-account wait, so the owner can sign in from their usual browser, even from a new address.
+  - The per-address and per-account-and-address limits still apply.
+  - A browser never used for that account before still waits, at most 2 minutes.
+  - Cookies set in one response are now added, not replaced (`addCookie` in `lib/sessions.js`).
+- **Regression test:** `test_11_REGRESSION_an_attack_on_the_owner_account_does_not_keep_the_owner_out`.
+
+### H3. High: the Supabase service key could be sent to another host
+
+- **Steps to reproduce:** if `SUPABASE_URL` answers with a redirect (a mistyped domain, a proxy, a takeover of an old domain), Node's `fetch` follows it and sends the `apikey` header, and with a legacy key the `Authorization` header too, to the new host.
+- **Root cause:** `call()` in `lib/storage/supabase.js:33` used `fetch`'s default `redirect: 'follow'`.
+- **Fix:** `redirect: 'error'`. A redirect now fails as "the database could not be reached" (503).
+- **Regression test:** `REGRESSION a redirect from the database URL does not carry the service key to another host` (`unit/supabase-adapter.test.js`).
+
+### M1. Medium: removing demo data deleted a real child's contact
+
+- **Steps to reproduce:**
+  1. Load demo data.
+  2. Add a real child, and link a parent contact to both the real child and a demo child (a sibling).
+  3. Click "Remove demo children". The shared contact is deleted, so the real child loses their guardian.
+- **Root cause:** `demo` remove in `routes/setup.js:89–92` deleted any contact linked to a demo child.
+- **Fix:** a contact that is also linked to a real child is kept, linked to the real child only. Everything else of the real child is checked as untouched: the child, their own contact, attendance and entries.
+- **Regression test:** `test_7_REGRESSION_removing_demo_data_never_touches_real_records`.
+
+### M2. Medium: "Try again in …" could tell people the wrong wait
+
+- **Steps to reproduce:** once both the account and the account-and-address waits apply, the message gave the first one found (10 seconds) instead of the longest (2 minutes). The person tries again and is refused again.
+- **Root cause:** the wait reported was the first limit's, not the longest.
+- **Fix:** `beginAttempt()` reports the longest wait of all the limits.
+- **Regression test:** `test_10_counters_are_shared_by_both_servers_and_waits_grow`.
+
+### L1. Low: three of my own tests were flaky
+
+The app was never at fault in any of them; all three are fixed in the tests.
+- **Cookie test:** `test_tampered_forged_and_signed_out_cookies_are_rejected` changed a cookie's first character to `x`, which does nothing when it already starts with `x` (1 time in 64). It also picked "the first cookie", which is no longer the session cookie now that sign-in sets two.
+- **Staff ratio test:** `test_staff_join_leave_and_infant_ratio_3_to_10` assumed staff shifts come back in the order they were made. On Supabase, lists come back in id order.
+- **Withdrawn children test:** `test_withdrawn_children_leave_room_lists` reused a session from before the DST tests moved the clock a year ahead. 5% of sign-ins tidy up expired sessions, and that occasionally removed it.
+
+## Checked and found correct
+
+| Area | What was checked | Tests |
+|---|---|---|
+| `/setup` | new site says `setupNeeded`; wrong, short, padded and unicode tokens refused, and nothing created; setup off without a 16+ character `SETUP_TOKEN` (503); 10 setups at once across two servers make exactly 1 owner and 2 locations; 409 once an owner exists, from any address; token compare hashes both sides, then `timingSafeEqual` (constant time; read in code) | `test_hosted.py` 1–4, `test_setup_is_off_without_a_long_enough_token` |
+| Demo data | load and remove only by the owner (supervisor 403, signed out 401); not loaded twice, nor on top of real children; rooms and staff stay on remove | `test_hosted.py` 6–7 |
+| Hosted guards | README demo passwords refused for new accounts, password changes and setup; `seed.js` refuses with `VERCEL=1`, `NODE_ENV=production` or Supabase set; the server refuses to start with no database, no `SESSION_SECRET` or a short one | `test_5_*`, `test_seed_*`, `test_hosted_server_refuses_to_start_misconfigured` |
+| Client address | 31 failures from one Vercel address with 31 different `X-Forwarded-For` values: the address limit applies; no counter keyed on the spoofed value; other addresses unaffected | `test_8_*` |
+| Shared counters | failures split across two servers count together; waits grow (1, then 2 minutes) and end | `test_10_*` |
+| Adapter | every method (get, getMany, list, query with equality, filter and function, put, insert, update, delete); 2,345 rows paged; 21 awkward filter values (quotes, commas, parentheses, backslash, unicode, emoji, `null`/`true`/`1` as text against real null/true/1, empty, spaces, `%&#+;`, `in.(…)`, `eq.` traps, 5,000 characters); awkward ids; 40 updates at once from two adapters (none lost; any refused reported as 409 `conflict`); stale `rev` gives 409 `stale`; unreachable database gives 503; `http://` refused for non-local URLs | `unit/supabase-adapter.test.js` |
+| Concurrency across servers | a stale edit through server A after a save through server B is refused and B's text kept; 24 sleep checks at once through both servers all saved | `test_13_*`, `test_14_*` |
+| `api/index.js` | `?__path=` rewritten with the query string kept; requests that were not rewritten still work; traversal in `__path` gives a JSON 404 with security headers; body parsed by Vercel as an object, a string or a Buffer is used; a getter that throws gives 400; text/plain gives 415; over 100 KB gives 413; a body still in the stream is read; cross-site POST refused; HEAD and OPTIONS give a JSON 405 | `unit/vercel-entry.test.js` |
+| `vercel.json`, `.vercelignore` | `public/` only is static; one function, `yul1`; rewrites for `/api/*` and the four pages; HSTS (1 year), nosniff, `X-Frame-Options` DENY, CSP with no `unsafe-*`; no secret or demo password in any `public/` file; `.data/`, `dev/`, `seed.js` and `.env` are not uploaded; nothing deployed requires `seed.js` or `dev/` | `unit/vercel-entry.test.js`, grep |
+| `schema.sql` | RLS enabled with no policies; all privileges revoked from `anon` and `authenticated` on the table and the trigger function; `search_path` pinned in the function; the version trigger bumps on upserts too; indexes for every field the app filters on (read in code) | review |
+| Sync in browsers | a check-in through server A appears on a supervisor's screen on server B after one refresh; a focused search box keeps its text and focus through refreshes; an open edit form keeps its typing through refreshes while another server saves the same child; saving then shows "Someone else changed this…" and keeps the typing; no page errors | `test_hosted_ui.py` |
+| Whole app suite on the mock Supabase | every API, permission, records, robustness and UI test, run again against the mock database | `tests/run.sh app-supabase` |
+
+## Found but not fixed
+
+| Issue | Why not fixed | Recommendation |
+|---|---|---|
+| `list()` and `query()` page with `limit=1000` and stop at the first short page. If the Supabase project's **Max rows** is set below 1,000, every list stops at that number without warning (children, entries and audit go missing). | Supabase's default is 1,000. A robust fix needs an extra request on every list, or row counts. | Keep **Max rows** at 1,000 or more (checklist below). Or page until an empty page comes back. |
+| A browser never used for the account before still waits up to 2 minutes during an attack on that account. | The cost of keeping a per-account limit against attackers using many addresses. | Fine for now. The owner gets a security alert and can sign in from their usual browser. |
+| Two parallel `?__path=` values (one sent by the client): the first one wins. | Harmless: every route checks permissions itself. How Vercel merges query values was not tested here. | None needed. |
+| If a setup fails after its "setup started" record is written (for example, the database drops mid-setup), the site says "already set up" with no owner. | Very unlikely. Recovery is one row delete. | If it happens, delete the `settings/setup` row in Supabase, then run setup again. |
+| Lists come back in insertion order from JSON files but in id order from Supabase. Some lists the API does not sort (staff shifts, attendance) can appear in a different order on the hosted site. | Cosmetic. | Sort those lists by time in the API. |
+| `loginWait`, `loginFailed`, `loginSucceeded` and `passwordCheckWait` in `lib/login-policy.js` are no longer used. | Left in place to keep the change small. | Remove them later. |
+| Phase 2's open items still apply: supervisors can set educators' PINs; most writes outside the atomic ones are last-writer-wins. | Product decisions, or wider changes. | See Phase 2. |
+
+## Checks that need the real Supabase project and Vercel deployment
+
+Do these after deploying, with the fake demo data only:
+
+1. **Region and keys:**
+   - Supabase project region is **Canada (Central)**; Vercel function region is **`yul1`** (Project Settings > Functions).
+   - `SUPABASE_SERVICE_ROLE_KEY` is marked **Sensitive** in Vercel.
+   - `SUPABASE_URL` is the bare project URL, no path and no trailing slash. Open it in a browser: it must not redirect (a redirect now makes the app fail closed).
+2. **The public key reads nothing.** Run the README's `curl` with the publishable or anon key, for both `records?select=id` and `records?select=data`. The answer must be `[]` or a permission error. Also try a `POST` with that key: it must be refused.
+3. **RLS:** in Supabase **Table Editor**, `records` shows "RLS enabled" and no policies. **Database > Roles**: `anon` and `authenticated` have no privileges on it.
+4. **Max rows:** **Settings > API > Max rows** is 1,000 or more.
+5. **First-run setup:**
+   - Open `https://<site>/`: it goes to `/setup`.
+   - A wrong code is refused.
+   - Six wrong codes in a row are refused with "Too many attempts".
+   - The right code creates the owner. After that, `/setup` from a private window says the site is already set up.
+6. **Demo passwords:** signing in with `Owner-demo-2026` fails. Creating a staff account with `Teacher-demo-2026` as its password is refused.
+7. **Client address on Vercel:**
+   - Sign in wrongly 6 times from a phone on mobile data: it waits.
+   - From a laptop on another network, the same account still signs in.
+   - In Supabase, the `throttle` rows show your real public addresses, not `127.0.0.1` or a Vercel internal address.
+8. **Owner during an attack:**
+   - From one browser, enter the owner's email with wrong passwords 12 times (it slows down; keep going after each wait).
+   - The owner's usual browser still signs in.
+   - The dashboard and activity log show a security alert.
+9. **Cookies:** in the browser's dev tools, `__Host-na_sid` is Secure, HttpOnly, SameSite=Strict, Path=/; `__Secure-na_known` is Secure, HttpOnly, SameSite=Strict, Path=/api/auth.
+10. **Headers:** `curl -I https://<site>/login` and `curl -I https://<site>/api/auth/me` both show Strict-Transport-Security, Content-Security-Policy, X-Frame-Options DENY and nosniff.
+11. **Rewrites and bodies:**
+    - `/login`, `/admin`, `/teacher` and `/setup` load.
+    - `https://<site>/api/auth/me?x=1` answers JSON.
+    - A sign-in and a saved form work: this proves Vercel passes the request body through.
+    - `https://<site>/seed.js` and `https://<site>/dev/mock-postgrest.js` give 404.
+12. **Two devices:** check a child in on one; the other shows it within about 15 seconds. Edit the same child on both: the second save shows "Someone else changed this…".
+13. **Cold starts and timeouts:** after 15 minutes idle, the first page load is under about 5 seconds. Nothing in Vercel **Logs** shows "Database request failed" or a function timeout.
+14. **Midnight:** leave a staff member in a room overnight. The next morning their shift shows as closed at 23:59 and flagged for review.
+15. **Backups and access:**
+    - Supabase **Database > Backups** is on (daily backups depend on the plan).
+    - Only the owner and the builder are members of the Supabase and Vercel projects.
+    - `SETUP_TOKEN` can be removed after setup.
+
+## Test suite (Phase 3 additions)
+
+| File | Tests | Result |
+|---|---|---|
+| `tests/app/unit/supabase-adapter.test.js` | 8 | 8 pass |
+| `tests/app/unit/vercel-entry.test.js` | 5 | 5 pass |
+| `tests/app/test_hosted.py` | 22 | 22 pass |
+| `tests/app/test_hosted_ui.py` | 2 | 2 pass |
+| `tests/app/test_api_permissions.py` (new: 3 refused writes, shift correction with history and stale check) | 58 in all | 58 pass |
+| `tests/app/test_route_coverage.py` (66 routes) | 1 | 1 pass |
+
+Commands:
+
+| Command | Runs |
+|---|---|
+| `tests/run.sh app` | The app on JSON files |
+| `tests/run.sh app-supabase` | The app's API and browser tests on the mock Supabase |
+| `tests/run.sh` | Everything: admin, app, app on Supabase |
+
+Every mock database, server and temporary folder a test starts is stopped and removed.
