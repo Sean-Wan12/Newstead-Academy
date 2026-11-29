@@ -13,7 +13,7 @@ const { check } = require('../lib/validate');
 const { hashSecret, tempPassword } = require('../lib/passwords');
 const { destroySessionsFor } = require('../lib/sessions');
 const { requireAdmin } = require('../lib/permissions');
-const { newId, mustGet, publicDevice, audit } = require('../lib/records');
+const { newId, change, mustGet, publicDevice, audit } = require('../lib/records');
 const { ADMINS, created } = require('./_util');
 
 const SCHEMA = {
@@ -33,7 +33,7 @@ async function checkRooms(locationId, roomIds) {
 async function list({ p, query }) {
   const v = check(query, { location: { type: 'id', required: true } });
   requireAdmin(p, v.location);
-  return (await getStore().query('devices', d => d.locationId === v.location && !d.deleted)).map(publicDevice).sort((a, b) => a.name.localeCompare(b.name));
+  return (await getStore().query('devices', { locationId: v.location }, d => !d.deleted)).map(publicDevice).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function create({ p, body }) {
@@ -41,7 +41,7 @@ async function create({ p, body }) {
   requireAdmin(p, v.locationId);
   await checkRooms(v.locationId, v.roomIds);
   v.username = v.username.toLowerCase();
-  if ((await getStore().query('devices', d => d.username === v.username && !d.deleted)).length) fail(409, 'That username is taken');
+  if ((await getStore().query('devices', { username: v.username }, d => !d.deleted)).length) fail(409, 'That username is taken');
   const password = tempPassword();
   const d = Object.assign({ id: newId(), createdAt: new Date().toISOString(), createdBy: p.actor, passwordHash: await hashSecret(password) }, v);
   await getStore().put('devices', d);
@@ -54,11 +54,10 @@ async function update({ p, params, body }) {
   requireAdmin(p, d.locationId);
   const v = check(body, SCHEMA, { partial: true });
   if (v.roomIds) await checkRooms(d.locationId, v.roomIds);
-  Object.assign(d, v, { updatedAt: new Date().toISOString() });
-  await getStore().put('devices', d);
+  const saved = await change('devices', d.id, r => { Object.assign(r, v, { updatedAt: new Date().toISOString() }); }, { what: 'Classroom login' });
   if (v.active === false || v.roomIds) await destroySessionsFor('device', d.id);
   await audit(p.actor, 'update', 'devices', d.id, 'Edited classroom login ' + d.username, d.locationId);
-  return publicDevice(d);
+  return publicDevice(saved);
 }
 
 async function resetPassword({ p, params }) {
@@ -75,8 +74,7 @@ async function resetPassword({ p, params }) {
 async function remove({ p, params }) {
   const d = await mustGet('devices', params.id, 'Classroom login');
   requireAdmin(p, d.locationId);
-  d.deleted = true; d.active = false; d.deletedAt = new Date().toISOString();
-  await getStore().put('devices', d);
+  await change('devices', d.id, r => { r.deleted = true; r.active = false; r.deletedAt = new Date().toISOString(); }, { what: 'Classroom login' });
   await destroySessionsFor('device', d.id);
   await audit(p.actor, 'delete', 'devices', d.id, 'Removed classroom login ' + d.username, d.locationId);
   return { ok: true };
