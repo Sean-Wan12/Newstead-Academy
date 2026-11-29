@@ -89,6 +89,7 @@ def test_sessions_and_data_survive_a_restart(srv):
     assert any(e['data'].get('text') == 'before restart' for e in t.get('/api/entries?location=rh').json)
 
 
+@pytest.mark.skipif(__import__('conftest').SUPABASE, reason='JSON-file storage only')
 def test_killed_mid_write_leaves_valid_files(srv):
     o = srv.user('owner')
     kids = [c['id'] for c in o.get('/api/children?location=rh&status=active').json]
