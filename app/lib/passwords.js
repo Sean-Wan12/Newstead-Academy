@@ -29,9 +29,14 @@ async function verifySecret(secret, stored) {
   return key.length === expected.length && crypto.timingSafeEqual(key, expected);
 }
 
+/* The demo passwords are printed in the README of a public repository: a hosted site never accepts them */
+const PUBLISHED_DEMO_PASSWORDS = ['Owner-demo-2026', 'Super-demo-2026', 'Teacher-demo-2026', 'Tablet-demo-2026'];
+const isPublishedDemoPassword = pw => typeof pw === 'string' && PUBLISHED_DEMO_PASSWORDS.some(d => d.toLowerCase() === pw.trim().toLowerCase());
+
 function passwordProblem(pw) {
   if (typeof pw !== 'string' || pw.length < MIN_PASSWORD) return 'Password must be at least ' + MIN_PASSWORD + ' characters';
   if (pw.length > 200) return 'Password is too long';
+  if (require('./env').isHosted() && isPublishedDemoPassword(pw)) return 'That password is published in the app\'s public instructions. Choose another.';
   return null;
 }
 function pinProblem(pin) {
@@ -47,4 +52,4 @@ function tempPassword() {
   return w() + '-' + w() + '-' + String(crypto.randomInt(1000, 10000)) + '-' + w();
 }
 
-module.exports = { hashSecret, verifySecret, passwordProblem, pinProblem, tempPassword, MIN_PASSWORD };
+module.exports = { hashSecret, verifySecret, passwordProblem, pinProblem, tempPassword, isPublishedDemoPassword, PUBLISHED_DEMO_PASSWORDS, MIN_PASSWORD };
