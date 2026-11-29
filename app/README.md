@@ -1,8 +1,12 @@
-# Newstead Academy app (phase 1)
+# Newstead Academy app
 
 Our own child care management app, replacing Lillio (formerly HiMama) for Newstead Academy's two Ontario centres, Richmond Hill and Markham. It is separate from the older single-page admin in `admin/`. The licensing rules and forecast engine were ported from that admin.
 
-The app has no third-party dependencies and no build step. It uses only Node's built-in modules (`http`, `crypto`, `fs`, `url`), plain HTML and CSS, and vanilla ES modules in the browser.
+The app has no third-party dependencies and no build step. It uses only Node's built-in modules (`http`, `crypto`, `fs`, `url`) and the built-in `fetch`, plain HTML and CSS, and vanilla ES modules in the browser.
+
+It runs two ways:
+- **Locally**, with `node app/server.js`. Data lives in JSON files in `app/.data`, and `seed.js` adds fake demo data with the demo logins below.
+- **Hosted** on Vercel, with a Supabase Postgres database in Canada (Central). The hosted site starts empty and is set up at `/setup`. See [Deploying](#deploying).
 
 ## Run it
 
@@ -14,11 +18,19 @@ node app/server.js            # http://127.0.0.1:3000
 - `PORT` and `HOST` change the address. The default is `127.0.0.1:3000`.
 - `node app/seed.js --reset --quiet-day` seeds without today's sample attendance, staff shifts and entries.
 - `DATA_DIR=/some/folder` keeps data somewhere other than `app/.data`.
-- Requires Node 18 or later. Tested with Node 22.
+- Requires Node 20 or later. Tested with Node 22.
+- To try the hosted mode on this machine, without a Supabase project, use the mock database in `app/dev/`:
+  ```
+  node app/dev/mock-postgrest.js --port 54321 &
+  SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=dev-service-key \
+  SESSION_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))") \
+  SETUP_TOKEN=local-setup-token-0123456789 node app/server.js
+  ```
+  Then open http://127.0.0.1:3000/setup. `python3 app/dev/verify_sync.py` runs the whole check automatically: setup, two servers sharing the database, two browsers, conflicts and concurrency.
 
 ## Demo logins (fake data, local only)
 
-These passwords are in a public repository. **Use them only with the demo data.** Real accounts must be created fresh. Never seed a real deployment.
+These passwords are in a public repository, so they work only locally. A hosted site (Vercel, or any run with the Supabase variables set) refuses them at sign-in and when anyone tries to set one, and `seed.js` refuses to run there.
 
 | Who | Sign in with | Password | Tablet PIN |
 |---|---|---|---|
@@ -47,13 +59,22 @@ Room codes: Richmond Hill `t1 t2 t3 p1 p2 p3 k2 k1`; Markham `i1 t1 p1`.
 - Passwords are hashed with `crypto.scrypt` and a per-user salt. So are PINs.
 - Sessions use signed (HMAC-SHA256), HttpOnly, SameSite=Strict cookies. Each session has a server-side record, so signing out or revoking access takes effect immediately.
 - State-changing requests must pass an origin check (`lib/origin.js`) and must send JSON bodies.
-- Login rate limits:
-  - 5 failures per account in 15 minutes locks that account for 15 minutes.
-  - 20 failures per IP in 15 minutes locks that IP.
-  - 5 wrong PINs on a tablet locks PIN entry for 5 minutes.
+- Failed sign-ins cost growing waits, counted in the database so they hold across restarts and serverless instances (`lib/login-policy.js`, `lib/rate-limit.js`):
+  - The same account from the same address: 4 free failures, then a wait of 1 minute, doubling each time, up to 15 minutes.
+  - The same account from any address: 10 free failures, then 10 seconds, doubling, but never more than 2 minutes. Someone hammering the owner's email therefore cannot lock the owner out; at worst they cause a short wait.
+  - One address trying any accounts: 30 free failures, then 1 minute, doubling, up to an hour.
+  - Wrong PINs on one tablet: 4 free, then 1 minute, doubling, up to 15 minutes. A correct PIN does not reset this count.
+  - After 10 failures on a real account, the owner sees an alert on the dashboard, and it is written to the activity log.
+  - On Vercel the client address comes from the `x-vercel-forwarded-for` header, which Vercel sets and clients cannot fake.
 - Supervisors issue temporary passwords, which are shown once. The person must choose their own at first sign-in. No email is sent.
 - Deactivating an account, resetting a password or turning off a tablet signs that person or tablet out everywhere.
 - An activity log records sign-ins, failed sign-ins, account and room changes, attendance corrections, incidents, reviews and deletions.
+- Two people working at once stay in step:
+  - The teacher panel refreshes every 10 seconds. Admin sections refresh every 10 to 15 seconds and after every save.
+  - A refresh waits while a form is open, a field has focus or the tab is hidden, so nothing being typed is lost. The screen redraws only if something changed.
+  - Every change to an existing record is atomic, so two saves at the same moment cannot lose one (`change()` in `lib/records.js`). Edit forms send the record's `rev`: if someone else saved it after the form was opened, the save is refused with "Someone else changed this… after you opened it" and the screen reloads their version.
+  - One-tap actions explain the clash instead, for example "already checked in".
+- A staff shift still open at midnight (Toronto time) is closed at 11:59 pm and flagged. The dashboard asks a supervisor for the real time (`lib/shifts.js`).
 - Every page has a strict Content-Security-Policy (`'self'` only) and no inline scripts or styles. Every value put into HTML goes through the escaping template in `public/js/shared/dom.js`.
 
 **Teacher panel** (`/teacher`, built for a tablet)
@@ -86,7 +107,7 @@ Collections in storage:
 - `attendance`: one record per child per day, with check-in and check-out time, who recorded it, drop-off and pickup person, absence reason, and correction history.
 - `staffShifts`: staff in rooms, for ratios.
 - `entries`: one record per child; a group entry shares a `groupId`. Entries are soft-deleted and keep their edit history.
-- `sessions`, `audit`
+- `sessions`, `audit`, `throttle` (failed-attempt counters), `securityAlerts`, `settings` (first-run setup)
 
 A child counts as enrolled in a room on a date only when a placement covers that date. The research found that Lillio's statuses make this ambiguous.
 
@@ -135,9 +156,14 @@ All endpoints take and return JSON. "Any signed-in" still means the data is limi
 | PATCH, DELETE | `/api/entries/:id` | owner, admin, teacher, device |
 | POST | `/api/entries/:id/sleep-check` | owner, admin, teacher, device |
 | POST | `/api/entries/:id/review` | owner, admin |
+| PATCH | `/api/staff-attendance/:id` (fix a shift's times, clears the midnight flag; needs `reason`) | owner, admin |
+| POST | `/api/setup` (first-run owner account; needs the `SETUP_TOKEN` value; only while no owner exists) | public |
+| POST | `/api/setup/demo` (`action`: `load` or `remove` fake demo children and rooms) | owner |
 | GET | `/api/dashboard?location=&date=` | owner, admin |
 | GET | `/api/forecast?location=&horizon=&moveAge=&leaveAge=` | owner, admin |
 | GET | `/api/audit?location=&limit=` | owner, admin |
+
+Edits (PATCH) accept an optional `rev`. If the stored record has changed since then, the answer is `409` with `details.code = "stale"`.
 
 Admins act only on their own location(s). Supervisors manage only educators. Writes from a tablet return `403` with `details.code = "pin_required"` until a staff member enters their PIN.
 
@@ -146,10 +172,21 @@ Admins act only on their own location(s). Supervisors manage only educators. Wri
 ```
 app/
   server.js              dev server: static files from public/, /api/* to api/_router.js
-  seed.js                fake demo data (refuses to run in production or against non-JSON storage)
+  seed.js                local fake demo data and demo logins (refuses to run on a hosted site)
+  vercel.json            Vercel: static files from public/, /api/* rewritten to api/index.js, headers, region yul1
+  package.json           no dependencies; Node 20 or later
+  api/index.js           the single Vercel function; hands each request to the router
   api/_router.js         origin check, body, session -> principal, role check, JSON errors
-  api/*.js               one file per resource; each exports { routes: [{ method, path, roles, handler }] }
-  lib/storage/           storage interface: json-file.js (dev), production-stub.js (not implemented), index.js
+  routes/*.js            one file per resource; each exports { routes: [{ method, path, roles, handler }] }
+                         (not in api/, because Vercel would turn every file there into its own function)
+  db/schema.sql          the Supabase table, version trigger, row level security, indexes
+  dev/                   mock-postgrest.js (local stand-in for Supabase) and verify_sync.py (end-to-end check)
+  lib/storage/           storage interface: json-file.js (local), supabase.js (hosted), index.js picks one
+  lib/env.js             hosted or local, from environment variables
+  lib/rate-limit.js      failed-attempt counters kept in storage
+  lib/login-policy.js    growing waits after failed sign-ins, PINs and setup codes; owner alerts
+  lib/shifts.js          closes staff shifts left open at midnight
+  lib/demo-data.js       fake demo rooms and children (seed.js and the setup page)
   lib/sessions.js        signed cookies and server-side sessions
   lib/passwords.js       scrypt hashing, password and PIN rules, temporary passwords
   lib/permissions.js     who may do what
@@ -160,13 +197,19 @@ app/
   lib/forecast-input.js  stored data -> engine input
   lib/entry-types.js     daily entry types and their fields (shared with the UI via /api/meta)
   lib/locations.js       the two locations, Richmond Hill's licensed rooms, Markham placeholders
-  public/                login.html, admin.html, teacher.html, css/, js/shared, js/admin, js/teacher
+  public/                login.html, setup.html, admin.html, teacher.html, css/, js/shared, js/admin, js/teacher
 ```
 
 ## Stubbed, partial or not built yet
 
-- **Production database:** `lib/storage/production-stub.js` throws on purpose. Only the JSON-file adapter works. It is single-process and local only.
-- **Rate limits** are kept in memory. On serverless hosting each instance would count separately, so a shared store is needed.
+- **Checked only against the mock database and a simulated Vercel function, not yet against a real Supabase project or a real Vercel deployment.** These still need a real run:
+  - the PostgREST filters, upsert, conditional PATCH and `in.(…)` lists against real Supabase
+  - the trigger and row level security in `db/schema.sql`
+  - that the anon key really reads nothing
+  - Vercel's `/api/*` rewrite and how it passes the original path and the request body (`api/index.js` handles both forms)
+  - the `yul1` region and the response times from Vercel to Supabase
+- **Serverless housekeeping:** expired sessions and old failed-attempt counters are cleared on about 1 in 20 sign-ins. There is no scheduled job.
+- **Polling, not push:** screens ask the server every 10 to 15 seconds. Each open tablet makes about 5 requests every 10 seconds, which is fine for testing; live push (Supabase Realtime) could come later.
 - **Markham rooms** are placeholders (Infant 1, Toddler 1, Preschool 1 with regulation maximums). Correct them from the licence under Rooms, then untick "Placeholder".
 - **Not built yet:**
   - parent app and accounts
@@ -190,7 +233,7 @@ app/
 - The forecast always applies the regulation's mixed-age allowance. It does not read each room's "mixed-age approved" flag yet.
 - Teachers' one-tap check-out does not ask who picked the child up. The person can be added through "Correct attendance".
 - **Entry form choices are our own.** Lillio's exact dropdown lists (health observations, mood terms, supply types, toilet options) were not visible in the research. See `docs/research/lillio-foundation.md`, "Not verified".
-- **No automated tests in `app/` yet.** The QA agent owns `tests/`. Phase 1 was checked by hand with curl and a Playwright script.
+- **Tests:** the QA agent owns `tests/` (run `tests/run.sh`). `app/dev/verify_sync.py` checks the hosted mode. Three new routes (`POST /api/setup`, `POST /api/setup/demo`, `PATCH /api/staff-attendance/:id`) still need tests to be added to `tests/app/test_route_coverage.py`.
 
 ## Decisions for the owner
 
@@ -199,10 +242,64 @@ app/
    - a privacy review
    - a retention policy
 
-   Vercel can serve `public/` as static files and run the API as functions. `api/_router.js` `handleApi(req, res)` can be wrapped in one catch-all function, or each `api/*.js` can become its own function. The JSON-file adapter cannot run there, and `SESSION_SECRET` (32+ characters), `APP_ORIGIN` and `TRUST_PROXY=1` must be set.
+   **Decided for testing:** Vercel and Supabase in Canada (Central), with fake demo data only (see Deploying). Before real records go in, a privacy review, Supabase's backup plan and a retention policy are still needed.
 2. **Parent app:** accounts for guardians, what parents see (entries marked "staff only" are hidden), daily report timing, and kiosk sign-in with a code or signature.
 3. **Billing:** whether to build it or keep a separate system. Lillio's SMART Billing add-on is not enabled at Newstead.
 4. **Teacher logins:** whether educators should also keep personal password logins (currently optional), or use only classroom tablets plus PINs, as Lillio does.
 5. **PIN policy:** 4 digits, and the 10-minute auto-lock. Also whether supervisors may unlock any tablet at their location (currently yes).
 6. **Markham licence details**, including room capacities and any mixed-age approval.
 7. **Importing real data from Lillio:** the Enrollment CSV covers children and placements. It needs a decision on how to treat Lillio's "Not Active" and graduated statuses (see research section A). Do this only after the database decision.
+
+## Deploying
+
+The hosted site is for testing with **fake demo data only**, until the privacy review in "Decisions for the owner" is done. These steps take about 20 minutes.
+
+### 1. Create the database (Supabase)
+
+1. At supabase.com, create a project.
+   - Region: **Canada (Central)**.
+   - Database password: a long random one. The app never uses it, so keep it somewhere safe.
+2. Open **SQL Editor**, then **New query**. Paste all of `app/db/schema.sql` and click **Run**. It creates one table, `records`, turns on row level security with no policies, and removes access for the public `anon` and `authenticated` roles.
+3. Copy two values for step 3:
+   - **Project URL**, from the project's **Connect** dialog. It looks like `https://abcdefgh.supabase.co`.
+   - The **secret key**, from **Settings > API Keys**. It starts with `sb_secret_`. The legacy `service_role` key, which starts with `eyJ`, also works. **Never** use the publishable or `anon` key, and never put the secret key in the browser or in git.
+4. Leave **Data API** on, the default. The app reaches the database only through it, from the server.
+
+### 2. Create the Vercel project
+
+1. In Vercel, **Add New > Project** and import the GitHub repository.
+2. Set **Root Directory** to `app`. Leave the framework preset as **Other**. There is no build or install step: `vercel.json` sets them, serves `public/`, and sends `/api/*` to `api/index.js`.
+3. `vercel.json` puts the function in the **Montréal (`yul1`)** region, next to Supabase's Canada (Central) region.
+
+### 3. Environment variables (Vercel > Project > Settings > Environment Variables)
+
+| Variable | Value | Where it comes from |
+|---|---|---|
+| `SUPABASE_URL` | `https://<project>.supabase.co` | Supabase project **Connect** dialog (step 1.3) |
+| `SUPABASE_SERVICE_ROLE_KEY` | the `sb_secret_…` key (or legacy `service_role` key) | Supabase **Settings > API Keys** (step 1.3). Mark it **Sensitive** |
+| `SESSION_SECRET` | 64 random hex characters | Run `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` once. Changing it later signs everyone out |
+| `SETUP_TOKEN` | a long random code (at least 16 characters) | Make one the same way. You type it once at `/setup`. Remove it afterwards if you like, which turns setup off |
+| `APP_ORIGIN` | `https://<your-site>.vercel.app`, or your own domain | Your production URL, with no trailing slash. Requests that change data from any other origin are refused |
+| `ALLOWED_ORIGINS` (optional) | comma-separated extra origins | Only if you also test on preview URLs or a second domain |
+
+Do **not** set `TRUST_PROXY` on Vercel. The app reads Vercel's own client-address header. Then **Redeploy**, because variables apply to new deployments.
+
+### 4. First-run setup
+
+1. Open `https://<your-site>/`. A new site goes to **/setup**.
+2. Enter the `SETUP_TOKEN` value, your name, email and a password (10+ characters; the README demo passwords are refused). This creates the two locations and the owner account, and signs you in. After that, `/setup` only offers demo data, and only to the owner.
+3. Optional, for testing: click **Load fake demo children and rooms**. Richmond Hill gets its 8 licensed rooms and Markham placeholder rooms, plus about 150 invented children. **Remove demo children** takes them out again; rooms and staff stay.
+4. In the admin panel, open **Staff and logins**:
+   - Add each tester (supervisor or educator), with rooms. Each gets a temporary password, shown once, to pass on in person.
+   - Set each educator's 4-digit PIN.
+   - Add one **classroom login** per room tablet. Its password is shown once.
+5. On each classroom tablet, open the site, choose **Classroom tablet**, and sign in with that room's login. Staff unlock it with their PIN.
+
+### Check it
+
+- Sign in on two devices, check a child in on one, and watch it appear on the other within about 10 seconds.
+- In Supabase, the anon key must read nothing:
+  ```
+  curl "$SUPABASE_URL/rest/v1/records?select=id&limit=1" -H "apikey: <publishable or anon key>"
+  ```
+  This should return `[]` or a permission error, never records.

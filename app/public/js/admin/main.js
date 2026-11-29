@@ -17,8 +17,25 @@ export const ctx = {
   me: null, meta: null, locations: [], loc: null, rooms: [],
   roomName: id => (ctx.rooms.find(r => r.id === id) || {}).name || '',
   async loadRooms() { ctx.rooms = await api.get('/api/rooms', { location: ctx.loc.id }); return ctx.rooms; },
-  rerender: () => route()
+  rerender: () => route(),
+  /* Keeps the open section in step with other people's changes (two supervisors, tablets in rooms):
+     fn runs every `ms` and right after a dialog closes or the tab comes back. It waits while a
+     dialog is open, a field in the section has focus or the tab is hidden, so nobody loses what
+     they are typing. Views redraw only when the data actually changed (ctx.unchanged). */
+  live(fn, ms) { live = fn; clearInterval(liveTimer); liveTimer = setInterval(() => runLive(), ms || 12000); },
+  unchanged(key, data) { const s = JSON.stringify(data); if (sigs[key] === s) return true; sigs[key] = s; return false; }
 };
+let live = null, liveTimer = null, sigs = {};
+function canRefresh() {
+  if (document.hidden || document.querySelector('dialog[open]')) return false;
+  const a = document.activeElement;
+  return !(a && a.closest && a.closest('#view') && a.matches('input, textarea, select'));
+}
+function runLive() { if (live && canRefresh()) Promise.resolve(live()).catch(() => { /* next time */ }); }
+document.addEventListener('close', () => setTimeout(runLive, 50), true);          // a dialog closed (close does not bubble)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) runLive(); });
+// Someone else saved a record this person was editing: show the latest version underneath the form
+window.addEventListener('na:stale', () => { if (live) Promise.resolve(live()).catch(() => {}); });
 
 let seq = 0;
 async function route() {
@@ -26,6 +43,7 @@ async function route() {
   const view = VIEWS[name] ? name : 'dashboard';
   $$('[data-nav]').forEach(a => { if (a.dataset.nav === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const el = $('#view'), my = ++seq;
+  clearInterval(liveTimer); live = null; sigs = {};
   set(el, html`<p class="empty">Loading…</p>`);
   try {
     const mod = await VIEWS[view]();

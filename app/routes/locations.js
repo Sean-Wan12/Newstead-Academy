@@ -6,7 +6,7 @@
 const { getStore } = require('../lib/storage');
 const { check } = require('../lib/validate');
 const { requireLocation, requireOwner, visibleLocations } = require('../lib/permissions');
-const { mustGet, audit } = require('../lib/records');
+const { mustGet, change, audit } = require('../lib/records');
 
 async function list({ p }) {
   const all = await getStore().list('locations'), ids = visibleLocations(p, all.map(l => l.id));
@@ -24,10 +24,9 @@ async function update({ p, params, body }) {
     phone: { type: 'string', max: 40 }, licenceNumber: { type: 'string', max: 60 }, hours: { type: 'string', max: 80 },
     notes: { type: 'array', max: 20, of: { type: 'string', max: 400 } }
   }, { partial: true });
-  Object.assign(loc, v, { updatedAt: new Date().toISOString() });
-  await getStore().put('locations', loc);
+  const saved = await change('locations', loc.id, r => { Object.assign(r, v, { updatedAt: new Date().toISOString() }); }, { what: 'Location' });
   await audit(p.actor, 'update', 'locations', loc.id, 'Edited location details', loc.id);
-  return loc;
+  return saved;
 }
 
 module.exports = { routes: [

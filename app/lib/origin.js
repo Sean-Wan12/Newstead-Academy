@@ -11,7 +11,8 @@ function allowedOrigins(req) {
   const list = String(process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   if (process.env.APP_ORIGIN) list.push(process.env.APP_ORIGIN);
   else if (req.headers.host) {
-    const secure = req.socket && req.socket.encrypted || (process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-proto'] === 'https');
+    const behindProxy = process.env.TRUST_PROXY === '1' || process.env.VERCEL === '1' || !!process.env.VERCEL_ENV;
+    const secure = req.socket && req.socket.encrypted || (behindProxy && req.headers['x-forwarded-proto'] === 'https');
     list.push((secure ? 'https://' : 'http://') + req.headers.host);
   }
   return list;

@@ -11,9 +11,9 @@ const { forecast } = require('./engine');
 
 async function buildForecast(locationId, asOf, opts) {
   const store = getStore();
-  const rooms = (await store.query('rooms', r => r.locationId === locationId && !r.archived)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
-  const children = await store.query('children', c => c.locationId === locationId && !c.deleted && c.status !== 'withdrawn');
-  const ens = await store.query('enrollments', e => e.locationId === locationId && !e.deleted);
+  const rooms = (await store.query('rooms', { locationId }, r => !r.archived)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const children = await store.query('children', { locationId }, c => !c.deleted && c.status !== 'withdrawn');
+  const ens = await store.query('enrollments', { locationId }, e => !e.deleted);
   const num = new Map(), back = {};
   children.forEach((c, i) => { num.set(c.id, i + 1); back[i + 1] = { id: c.id, name: (c.preferredName || c.firstName) + ' ' + c.lastName.charAt(0) + '.', birth: c.dateOfBirth }; });
   const kids = [], plans = [];

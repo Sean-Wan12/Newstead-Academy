@@ -11,11 +11,12 @@ const { loadSession, saveSession, destroySession } = require('../lib/sessions');
 const { originOk } = require('../lib/origin');
 
 const ROUTES = [].concat(
-  require('./auth').routes, require('./meta').routes, require('./locations').routes, require('./rooms').routes,
-  require('./children').routes, require('./enrollments').routes, require('./contacts').routes,
-  require('./users').routes, require('./devices').routes, require('./attendance').routes,
-  require('./staff-attendance').routes, require('./entries').routes, require('./timeline').routes,
-  require('./dashboard').routes, require('./forecast').routes, require('./audit').routes
+  require('../routes/auth').routes, require('../routes/meta').routes, require('../routes/locations').routes, require('../routes/rooms').routes,
+  require('../routes/children').routes, require('../routes/enrollments').routes, require('../routes/contacts').routes,
+  require('../routes/users').routes, require('../routes/devices').routes, require('../routes/attendance').routes,
+  require('../routes/staff-attendance').routes, require('../routes/entries').routes, require('../routes/timeline').routes,
+  require('../routes/dashboard').routes, require('../routes/forecast').routes, require('../routes/audit').routes,
+  require('../routes/setup').routes
 ).map(r => Object.assign({}, r, { re: new RegExp('^' + r.path.replace(/:(\w+)/g, '(?<$1>[A-Za-z0-9_-]{1,64})') + '/?$') }));
 
 const ACTING_IDLE = 10 * 60e3;   // a PIN unlock on a tablet lasts 10 minutes after the last change made

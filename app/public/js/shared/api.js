@@ -21,6 +21,8 @@ async function call(method, path, body, query) {
   try { data = await res.json(); } catch (e) { data = null; }
   if (res.status === 401 && !path.startsWith('/api/auth/')) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); throw new ApiError(401, 'Please sign in'); }
   if (res.status === 403 && data && data.details && data.details.code === 'password_change_required') { location.href = '/login?change=1'; throw new ApiError(403, data.error, data.details); }
+  // Someone else saved this record after it was opened here: screens listen and reload it
+  if (res.status === 409 && data && data.details && data.details.code === 'stale') window.dispatchEvent(new CustomEvent('na:stale'));
   if (!res.ok) throw new ApiError(res.status, (data && data.error) || 'Request failed (' + res.status + ')', data && data.details);
   return data;
 }

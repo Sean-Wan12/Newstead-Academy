@@ -21,6 +21,16 @@ PW = {'owner': ('owner@demo.newstead.test', 'Owner-demo-2026'), 'sup_rh': ('supe
       'teacher_mk': ('teacher.mk.i1@demo.newstead.test', 'Teacher-demo-2026'), 'teacher_p1': ('teacher.rh.p1@demo.newstead.test', 'Teacher-demo-2026')}
 TABLET_PW = 'Tablet-demo-2026'
 
+# NA_STORE=supabase runs every app test against the mock Supabase REST API (app/dev/mock-postgrest.js)
+# instead of JSON files. The data is the same seed; because a site using Supabase refuses the
+# passwords published in the README, the seeded accounts get these test passwords instead.
+SUPABASE = os.environ.get('NA_STORE') == 'supabase'
+HOSTED_PW = {'Owner-demo-2026': 'Owner-qa-pass-2026x', 'Super-demo-2026': 'Super-qa-pass-2026x', 'Teacher-demo-2026': 'Teacher-qa-pass-2026x', 'Tablet-demo-2026': 'Tablet-qa-pass-2026x'}
+if SUPABASE:
+    PW = {k: (e, HOSTED_PW[p]) for k, (e, p) in PW.items()}
+    TABLET_PW = HOSTED_PW[TABLET_PW]
+MOCK_KEY = 'suite-service-key-0123456789'
+
 
 def ms(s):
     return int(datetime.strptime(s, '%Y-%m-%d %H:%M').replace(tzinfo=TZ).timestamp() * 1000)
@@ -36,7 +46,40 @@ class Server:
         self.env.pop('NODE_ENV', None)
         args = ['node', '-r', str(CLOCK), str(APP / 'seed.js'), '--reset'] + (['--quiet-day'] if quiet else [])
         subprocess.run(args, env=self.env, check=True, capture_output=True)
+        self.mock = None
+        if SUPABASE:
+            self._to_mock()
         self.start()
+
+    def _to_mock(self):
+        """Moves the seeded JSON files into a mock Supabase database and points the server at it"""
+        import json, glob
+        hashes = json.loads(subprocess.run(['node', '-e', "const {hashSecret}=require(process.argv[1]);Promise.all(JSON.parse(process.argv[2]).map(hashSecret)).then(h=>console.log(JSON.stringify(h)))",
+                                            str(APP / 'lib' / 'passwords.js'), json.dumps(list(HOSTED_PW.values()))], capture_output=True, text=True, check=True).stdout)
+        by_role = {'owner': hashes[0], 'admin': hashes[1], 'teacher': hashes[2]}
+        rows = []
+        for f in glob.glob(os.path.join(self.data, '*.json')):
+            coll = os.path.basename(f)[:-5]
+            with open(f) as fh:
+                for rid, rec in json.load(fh).items():
+                    if coll == 'users':
+                        rec['passwordHash'] = by_role[rec['role']]
+                    if coll == 'devices':
+                        rec['passwordHash'] = hashes[3]
+                    rows.append({'collection': coll, 'id': rid, 'data': rec, 'version': 1, 'updated_at': '2026-11-23T00:00:00Z'})
+        mock_file = os.path.join(self.dir, 'mock.json')
+        with open(mock_file, 'w') as fh:
+            json.dump(rows, fh)
+        s = socket.socket(); s.bind(('127.0.0.1', 0)); mport = s.getsockname()[1]; s.close()
+        self.mock_log = open(os.path.join(self.dir, 'mock.log'), 'w')
+        self.mock = subprocess.Popen(['node', str(APP / 'dev' / 'mock-postgrest.js'), '--port', str(mport), '--key', MOCK_KEY, '--file', mock_file], stdout=self.mock_log, stderr=subprocess.STDOUT)
+        for _ in range(100):
+            try:
+                socket.create_connection(('127.0.0.1', mport), timeout=0.2).close(); break
+            except OSError:
+                time.sleep(0.05)
+        self.env.update(SUPABASE_URL='http://127.0.0.1:%d' % mport, SUPABASE_SERVICE_ROLE_KEY=MOCK_KEY, SESSION_SECRET='s' * 64)
+        shutil.rmtree(self.data, ignore_errors=True)
 
     def set_time(self, s):
         """Move the server's clock to s ('YYYY-MM-DD HH:MM', Toronto)"""
@@ -85,7 +128,10 @@ class Server:
             return f.read()
 
     def cleanup(self):
-        self.stop(); shutil.rmtree(self.dir, ignore_errors=True)
+        self.stop()
+        if self.mock and self.mock.poll() is None:
+            self.mock.terminate(); self.mock.wait(5); self.mock_log.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
 
     # --- signing in ---
     def client(self, **kw):

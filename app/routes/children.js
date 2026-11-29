@@ -12,7 +12,7 @@ const { todayISO, inRange } = require('../lib/dates');
 const { ageMonthsOn } = require('../lib/rules');
 const { requireLocation, requireAdmin, isAdminFor, canUseRoom, requireRoom } = require('../lib/permissions');
 const { fail } = require('../lib/http');
-const { newId, mustGet, enrollmentsOf, requireChildAccess, audit } = require('../lib/records');
+const { newId, change, mustGet, enrollmentsOf, requireChildAccess, audit } = require('../lib/records');
 const { ADMINS, created, checkReadDate } = require('./_util');
 const { createEnrollment, ENROLL_SCHEMA } = require('./enrollments');
 
@@ -41,8 +41,8 @@ async function list({ p, query }) {
   if (v.room) requireRoom(p, rooms[v.room]);
   const admin = isAdminFor(p, v.location);
   const want = admin ? (v.status || 'all') : 'active';   // teachers only see children currently attending
-  const children = await store.query('children', c => c.locationId === v.location && !c.deleted && (want === 'all' || c.status === want));
-  const ens = await store.query('enrollments', e => e.locationId === v.location && !e.deleted);
+  const children = await store.query('children', { locationId: v.location }, c => !c.deleted && (want === 'all' || c.status === want));
+  const ens = await store.query('enrollments', { locationId: v.location }, e => !e.deleted);
   const out = [];
   for (const c of children) {
     const mine = ens.filter(e => e.childId === c.id).sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -61,7 +61,7 @@ async function one({ p, params }) {
   requireLocation(p, c.locationId);
   const date = todayISO();
   const en = await requireChildAccess(p, c, date);
-  const contacts = (await getStore().query('contacts', x => !x.deleted && (x.childIds || []).includes(c.id)));
+  const contacts = await getStore().query('contacts', { locationId: c.locationId }, x => !x.deleted && (x.childIds || []).includes(c.id));
   const admin = isAdminFor(p, c.locationId);
   return Object.assign(withAge(c, date), { roomId: en ? en.roomId : null, enrollment: en, enrollments: admin ? await enrollmentsOf(c.id) : (en ? [en] : []), contacts });
 }
@@ -92,17 +92,16 @@ async function update({ p, params, body }) {
   requireAdmin(p, c.locationId);
   const v = check(body, SCHEMA, { partial: true });
   if (v.dateOfBirth && v.dateOfBirth > todayISO()) fail(400, 'Date of birth cannot be in the future');
-  Object.assign(c, v, { updatedAt: new Date().toISOString(), updatedBy: p.actor });
-  await getStore().put('children', c);
+  const rev = check(body, { rev: { type: 'int', min: 0 } }).rev;   // the version the person opened (stale edits are refused)
+  const saved = await change('children', c.id, r => { Object.assign(r, v, { updatedAt: new Date().toISOString(), updatedBy: p.actor }); }, { what: 'Child', rev });
   await audit(p.actor, 'update', 'children', c.id, 'Edited ' + Object.keys(v).join(', '), c.locationId);
-  return c;
+  return saved;
 }
 
 async function remove({ p, params }) {
   const c = await mustGet('children', params.id, 'Child');
   requireAdmin(p, c.locationId);
-  c.deleted = true; c.deletedAt = new Date().toISOString(); c.deletedBy = p.actor;
-  await getStore().put('children', c);
+  await change('children', c.id, r => { r.deleted = true; r.deletedAt = new Date().toISOString(); r.deletedBy = p.actor; }, { what: 'Child' });
   await audit(p.actor, 'delete', 'children', c.id, 'Removed child record', c.locationId);
   return { ok: true };
 }

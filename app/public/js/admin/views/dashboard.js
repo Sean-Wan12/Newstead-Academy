@@ -1,20 +1,27 @@
 /* Dashboard: today's (or a chosen day's) attendance and Ontario ratio status per room,
-   with totals, unreviewed incidents and capacity warnings. Refreshes every 30 seconds. */
+   with totals, unreviewed incidents and capacity warnings. Also shifts that were closed at
+   midnight because nobody left the room (enter the real time), and, for the owner, accounts with
+   repeated failed sign-ins. Refreshes every 10 seconds when nothing is being edited. */
 import { api } from '../../shared/api.js';
-import { html, set } from '../../shared/dom.js';
-import { fmtDate } from '../../shared/format.js';
+import { html, set, on } from '../../shared/dom.js';
+import { fmtDate, fmtTime, fmtStamp } from '../../shared/format.js';
+import { openForm, toast } from '../../shared/ui.js';
 
 const LEVEL = { ok: ['ok', 'In ratio'], short: ['bad', 'Out of ratio'], over: ['bad', 'Over capacity'], empty: ['', 'No children in'], unknown: ['warn', 'No age group'] };
-let timer = null;
 
 export async function render(el, ctx) {
-  clearInterval(timer);
-  let date = ctx.meta.today;
-  const draw = async () => {
+  let date = ctx.meta.today, last = {};
+  const draw = async quiet => {
     const d = await api.get('/api/dashboard', { location: ctx.loc.id, date });
+    if (ctx.unchanged('dashboard', d) && quiet) return;
+    last = d;
     const t = d.totals;
     set(el, html`<div class="head-row"><h1>Dashboard · ${ctx.loc.name}</h1>
         <label class="inline">Day <input type="date" id="dashDate" value="${date}"></label></div>
+      ${(d.securityAlerts || []).map(a => html`<p class="form-error" role="status"><b>Security:</b> ${a.failures} failed sign-in attempts for ${a.accountKind === 'device' ? 'the classroom login ' : ''}${a.subjectName}, the last on ${fmtStamp(a.lastAt)}. Their wait between attempts grows, and they can still sign in from their own device. If this was not them, issue a new password under Staff and logins.</p>`)}
+      ${(d.shiftsToReview || []).length ? html`<div class="panel"><h2>Shifts closed automatically at midnight</h2><p class="muted small">Nobody left the room on these days. Each was closed at 11:59 pm: enter the real time.</p>
+        <table class="list"><tbody>${d.shiftsToReview.map(s => html`<tr><td>${s.userName}</td><td>${ctx.roomName(s.roomId)}</td><td>${fmtDate(s.date, true)}</td><td>in ${fmtTime(s.in)}</td>
+        <td class="num"><button type="button" class="btn sm primary" data-fixshift="${s.id}">Enter the real time</button></td></tr>`)}</tbody></table></div>` : ''}
       <p class="muted">${fmtDate(date, true)}${date === ctx.meta.today ? ' (today)' : ''}. Ratios use O. Reg. 137/15 for each room's licensed age group.</p>
       <div class="tiles">
         <div class="tile"><span>Scheduled</span><b>${t.scheduled}</b><small>of ${t.placed} placed</small></div>
@@ -36,6 +43,13 @@ export async function render(el, ctx) {
       ${d.rooms.length ? '' : html`<p class="empty">No rooms yet. <a href="#rooms">Add the rooms from the licence.</a></p>`}`);
     el.querySelector('#dashDate').addEventListener('change', e => { if (e.target.value) { date = e.target.value; draw(); } });
   };
+  on(el, 'click', '[data-fixshift]', (e, b) => {
+    const s = (last.shiftsToReview || []).find(x => x.id === b.dataset.fixshift); if (!s) return;
+    openForm({ title: 'Real time ' + s.userName + ' left ' + (ctx.roomName(s.roomId) || 'the room'), intro: fmtDate(s.date, true) + ', in at ' + fmtTime(s.in) + '.',
+      fields: [{ k: 'out', label: 'Left at', type: 'time', required: true }, { k: 'reason', label: 'Note', required: true, max: 300, placeholder: 'Forgot to leave the room on the tablet' }],
+      values: { reason: 'Forgot to leave the room on the tablet' },
+      onSubmit: async v => { await api.patch('/api/staff-attendance/' + s.id, { out: v.out, reason: v.reason, rev: s.rev }); toast('Shift corrected'); draw(); } });
+  });
   await draw();
-  timer = setInterval(() => { if (location.hash.slice(1).split('/')[0] === 'dashboard' || !location.hash) { if (!document.querySelector('dialog[open]')) draw().catch(() => {}); } else clearInterval(timer); }, 30000);
+  ctx.live(() => draw(true), 10000);
 }

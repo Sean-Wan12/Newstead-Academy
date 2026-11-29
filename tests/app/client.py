@@ -4,14 +4,15 @@ from urllib.parse import urlsplit
 
 
 class Client:
-    def __init__(self, base, origin=True):
+    def __init__(self, base, origin=True, headers=None):
         u = urlsplit(base)
         self.base, self.host, self.port = base, u.hostname, u.port
         self.cookies, self.origin = {}, (base if origin is True else origin)
+        self.headers = dict(headers or {})      # sent with every request (e.g. the client address a proxy adds)
 
     def request(self, method, path, body=None, headers=None, raw=None):
         c = http.client.HTTPConnection(self.host, self.port, timeout=30)
-        h = {}
+        h = dict(self.headers)
         if self.origin and method not in ('GET', 'HEAD'):
             h['Origin'] = self.origin
         if self.cookies:

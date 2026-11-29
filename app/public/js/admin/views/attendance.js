@@ -12,8 +12,9 @@ export async function render(el, ctx) {
   let date = ctx.meta.today, room = '';
   const reasons = ctx.meta.absentReasons, reasonLabel = v => (reasons.find(r => r.value === v) || {}).label || v;
   let kids = [], att = {}, shifts = [];
-  const draw = async () => {
+  const draw = async quiet => {
     const [k, a, s] = await Promise.all([api.get('/api/children', { location: ctx.loc.id, date, status: 'all' }), api.get('/api/attendance', { location: ctx.loc.id, date }), api.get('/api/staff-attendance', { location: ctx.loc.id, date })]);
+    if (ctx.unchanged('attendance', [k, a, s, date, room]) && quiet) return;
     kids = k.filter(c => c.roomId && (!room || c.roomId === room)); att = Object.fromEntries(a.map(x => [x.childId, x])); shifts = s;
     kids.sort((x, y) => ctx.rooms.findIndex(r => r.id === x.roomId) - ctx.rooms.findIndex(r => r.id === y.roomId) || childName(x).localeCompare(childName(y)));
     set(el, html`<div class="head-row"><h1>Attendance · ${ctx.loc.name}</h1></div>
@@ -32,7 +33,7 @@ export async function render(el, ctx) {
       </tbody></table>${kids.length ? '' : html`<p class="empty">No children placed on this day.</p>`}
       <h2 class="section">Staff in rooms</h2>
       <table class="list"><thead><tr><th>Staff</th><th>Room</th><th>In</th><th>Out</th></tr></thead><tbody>
-      ${shifts.filter(x => !room || x.roomId === room).sort((a, b) => a.in.localeCompare(b.in)).map(x => html`<tr><td>${x.userName}</td><td>${ctx.roomName(x.roomId)}</td><td>${fmtTime(x.in)}</td><td>${x.out ? fmtTime(x.out) : html`<span class="pill ok">in room</span> <button type="button" class="btn sm" data-out="${x.userId}">Clock out</button>`}</td></tr>`)}
+      ${shifts.filter(x => !room || x.roomId === room).sort((a, b) => a.in.localeCompare(b.in)).map(x => html`<tr><td>${x.userName}</td><td>${ctx.roomName(x.roomId)}</td><td>${fmtTime(x.in)}</td><td>${x.out ? html`${fmtTime(x.out)}${x.autoClosed ? html` <span class="pill ${x.needsReview ? 'warn' : ''}">closed at midnight${x.needsReview ? ': enter the real time on the dashboard' : ', corrected'}</span>` : ''}` : html`<span class="pill ok">in room</span> <button type="button" class="btn sm" data-out="${x.userId}">Clock out</button>`}</td></tr>`)}
       </tbody></table>${shifts.length ? '' : html`<p class="empty">No staff clocked in to rooms on this day.</p>`}`);
     el.querySelector('#day').addEventListener('change', e => { if (e.target.value) { date = e.target.value; draw(); } });
     el.querySelector('#room').addEventListener('change', e => { room = e.target.value; draw(); });
@@ -61,8 +62,10 @@ export async function render(el, ctx) {
         if (v.status === 'in' || v.status === 'out') Object.assign(body, { checkInTime: v.checkInTime || null, droppedOffBy: v.droppedOffBy });
         if (v.status === 'out') Object.assign(body, { checkOutTime: v.checkOutTime || null, pickedUpBy: v.pickedUpBy });
         if (v.status === 'absent') Object.assign(body, { absentReason: v.absentReason, absentNote: v.absentNote });
+        body.rev = r.rev || 0;
         await api.patch('/api/attendance/' + r.id, body); toast('Corrected'); draw();
       } });
   });
   await draw();
+  ctx.live(() => draw(true), 12000);
 }

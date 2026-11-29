@@ -63,6 +63,7 @@ $('cancelChange').addEventListener('click', () => logout());
 (async () => {
   let me = null;
   try { me = await api.get('/api/auth/me'); } catch (e) { /* show the form */ }
+  if (me && !me.signedIn && me.setupNeeded) { msg(''); document.getElementById('setupNote').hidden = false; }
   if (me && me.signedIn) {
     if (me.mustChangePassword) return showChange();
     if (new URLSearchParams(location.search).get('change') !== '1') { location.href = nextUrl(me.role); return; }

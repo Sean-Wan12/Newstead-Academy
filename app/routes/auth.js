@@ -12,57 +12,67 @@
 const { getStore } = require('../lib/storage');
 const { fail } = require('../lib/http');
 const { check } = require('../lib/validate');
-const { hashSecret, verifySecret, passwordProblem, pinProblem } = require('../lib/passwords');
-const { createSession, destroySession, destroySessionsFor, saveSession } = require('../lib/sessions');
-const { loginByAccount, loginByIp, pinByDevice } = require('../lib/rate-limit');
+const { hashSecret, verifySecret, passwordProblem, pinProblem, isPublishedDemoPassword } = require('../lib/passwords');
+const { createSession, destroySession, destroySessionsFor, saveSession, purgeExpired } = require('../lib/sessions');
+const { purgeThrottle } = require('../lib/rate-limit');
+const { beginAttempt, attemptFailed, attemptSucceeded, pinDevice } = require('../lib/login-policy');
+const { knownBrowser, rememberBrowser } = require('../lib/sessions');
+const { isHosted } = require('../lib/env');
 const { clientIp } = require('../lib/http');
 const { publicUser, publicDevice, audit } = require('../lib/records');
 const { PEOPLE } = require('./_util');
 
 const ACTING_IDLE = 10 * 60e3;
-const tooMany = secs => fail(429, 'Too many attempts. Try again in ' + Math.ceil(secs / 60) + ' minute' + (secs > 60 ? 's' : '') + '.', { retryAfter: secs });
+const tooMany = secs => fail(429, 'Too many attempts. Try again in ' + (secs < 60 ? secs + ' second' + (secs === 1 ? '' : 's') : Math.ceil(secs / 60) + ' minutes') + '.', { retryAfter: secs });
 
-/* Shared by both password logins: rate limit, look up, verify */
-async function passwordLogin(req, key, findRecord, password) {
+/* Shared by both password logins: wait if needed, look up, verify. The demo passwords printed in the
+   README never work on a hosted site, even if an account somehow has one. */
+async function passwordLogin(req, res, key, findRecord, password) {
   const ip = clientIp(req);
-  const wait = Math.max(loginByIp.retryAfter(ip), loginByAccount.retryAfter(key));
+  const { wait, attempt } = await beginAttempt(key, ip, { trusted: knownBrowser(req, key) });
   if (wait) tooMany(wait);
   const rec = await findRecord();
-  const ok = await verifySecret(password, rec && rec.active && !rec.deleted ? rec.passwordHash : null);
+  let ok = await verifySecret(password, rec && rec.active && !rec.deleted ? rec.passwordHash : null);
+  if (ok && isHosted() && isPublishedDemoPassword(password)) ok = false;
   if (!ok) {
-    loginByIp.fail(ip); loginByAccount.fail(key);
+    await attemptFailed(attempt);
     await audit(null, 'login_failed', 'auth', null, key);
     fail(401, 'That email or password is not right');
   }
-  loginByAccount.reset(key);
+  await attemptSucceeded(attempt);
+  rememberBrowser(res, key);
   return rec;
 }
 
 /* Changing your password or PIN asks for the current password; wrong guesses count toward the
-   same per-account lock as sign-in, so a borrowed session cannot be used to guess the password */
-async function checkCurrentPassword(u, given, message) {
-  const key = 'user:' + u.email, wait = loginByAccount.retryAfter(key);
+   same per-account limits as sign-in, so a borrowed session cannot be used to guess the password */
+async function checkCurrentPassword(req, u, given, message) {
+  const key = 'user:' + u.email, ip = clientIp(req);
+  const { wait, attempt } = await beginAttempt(key, ip, { countIp: false });
   if (wait) tooMany(wait);
-  if (!(await verifySecret(given, u.passwordHash))) { loginByAccount.fail(key); fail(400, message); }
+  if (!(await verifySecret(given, u.passwordHash))) { await attemptFailed(attempt); fail(400, message); }
+  await attemptSucceeded(attempt);
 }
 
 async function login({ req, res, body, session }) {
   const v = check(body, { email: { type: 'email', required: true }, password: { type: 'string', required: true, max: 200 } });
   const store = getStore();
-  const user = await passwordLogin(req, 'user:' + v.email, async () => (await store.query('users', u => u.email === v.email && !u.deleted))[0], body.password);
+  const user = await passwordLogin(req, res, 'user:' + v.email, async () => (await store.query('users', { email: v.email }, u => !u.deleted))[0], body.password);
   if (session) await destroySession(req, res, session);
   await createSession(res, 'user', user.id);
   // Only the sign-in time changes: writing back the copy read before the slow password check
   // would undo anything changed meanwhile, such as a supervisor deactivating the account
   await store.update('users', user.id, u => { u.lastLoginAt = new Date().toISOString(); });
   await audit({ id: user.id, name: user.name }, 'login', 'users', user.id, 'Signed in', null);
+  // Serverless hosting has no hourly timer (server.js has one), so tidy up now and then on sign-in
+  if (Math.random() < 0.05) await Promise.all([purgeExpired(), purgeThrottle()]).catch(() => {});
   return { user: publicUser(user), mustChangePassword: !!user.mustChangePassword };
 }
 
 async function deviceLogin({ req, res, body, session }) {
   const v = check(body, { username: { type: 'string', required: true, max: 60 }, password: { type: 'string', required: true, max: 200 } });
   const store = getStore(), username = v.username.toLowerCase();
-  const device = await passwordLogin(req, 'device:' + username, async () => (await store.query('devices', d => d.username === username && !d.deleted))[0], body.password);
+  const device = await passwordLogin(req, res, 'device:' + username, async () => (await store.query('devices', { username }, d => !d.deleted))[0], body.password);
   if (session) await destroySession(req, res, session);
   await createSession(res, 'device', device.id, { actingUserId: null, actingUntil: 0 });
   await store.update('devices', device.id, d => { d.lastLoginAt = new Date().toISOString(); });
@@ -78,7 +88,8 @@ async function logout({ req, res, session, p }) {
 }
 
 async function me({ p }) {
-  if (!p) return { signedIn: false };
+  // A brand-new hosted site has no owner yet: the browser is sent to /setup
+  if (!p) return { signedIn: false, setupNeeded: !(await require('./setup').ownerExists()) };
   const out = { signedIn: true, kind: p.kind, role: p.role, id: p.id, name: p.name, locationIds: p.locationIds, roomIds: p.roomIds, mustChangePassword: !!p.mustChangePassword };
   if (p.kind === 'user') {
     const u = await getStore().get('users', p.id);
@@ -89,10 +100,10 @@ async function me({ p }) {
   return out;
 }
 
-async function changePassword({ res, body, p }) {
+async function changePassword({ req, res, body, p }) {
   check(body, { currentPassword: { type: 'string', required: true, max: 200 }, newPassword: { type: 'string', required: true, max: 200 } });
   const store = getStore(), u = await store.get('users', p.id);
-  await checkCurrentPassword(u, body.currentPassword, 'Your current password is not right');
+  await checkCurrentPassword(req, u, body.currentPassword, 'Your current password is not right');
   const problem = passwordProblem(body.newPassword); if (problem) fail(400, problem);
   if (body.newPassword === body.currentPassword) fail(400, 'Choose a password different from the current one');
   const hash = await hashSecret(body.newPassword);
@@ -103,10 +114,10 @@ async function changePassword({ res, body, p }) {
   return { ok: true };
 }
 
-async function setOwnPin({ body, p }) {
+async function setOwnPin({ req, body, p }) {
   check(body, { currentPassword: { type: 'string', required: true, max: 200 }, pin: { type: 'string', required: true, max: 4 } });
   const store = getStore(), u = await store.get('users', p.id);
-  await checkCurrentPassword(u, body.currentPassword, 'Your password is not right');
+  await checkCurrentPassword(req, u, body.currentPassword, 'Your password is not right');
   const problem = pinProblem(body.pin); if (problem) fail(400, problem);
   const hash = await hashSecret(body.pin);
   await store.update('users', u.id, x => { x.pinHash = hash; });
@@ -116,7 +127,7 @@ async function setOwnPin({ body, p }) {
 
 /* Staff who may act on this tablet: teachers assigned to one of its rooms, and supervisors of its location */
 async function eligibleStaff(device) {
-  const users = await getStore().query('users', u => u.active && !u.deleted && u.pinHash);
+  const users = await getStore().query('users', { active: true }, u => !u.deleted && u.pinHash);
   return users.filter(u => u.role === 'owner' || (u.role === 'admin' && (u.locationIds || []).includes(device.locationId)) ||
     (u.role === 'teacher' && (u.locationIds || []).includes(device.locationId) && (u.roomIds || []).some(r => (device.roomIds || []).includes(r))));
 }
@@ -128,14 +139,16 @@ async function deviceStaff({ p }) {
 
 async function pinUnlock({ body, p, session }) {
   const v = check(body, { userId: { type: 'id', required: true }, pin: { type: 'string', required: true, max: 4 } });
-  const key = 'dev:' + p.id, wait = pinByDevice.retryAfter(key);
+  // Counted before the PIN is checked, so a burst of parallel guesses cannot all get through
+  const key = p.id, { wait } = await pinDevice.take(key);
   if (wait) tooMany(wait);
   const device = await getStore().get('devices', p.id);
   const u = (await eligibleStaff(device)).find(x => x.id === v.userId);
   const ok = await verifySecret(v.pin, u ? u.pinHash : null);
   // A correct PIN does not clear the tablet's count of wrong ones: otherwise anyone who knows their
   // own PIN could keep guessing someone else's without ever being locked out
-  if (!ok) { pinByDevice.fail(key); fail(401, 'That PIN is not right'); }
+  if (!ok) fail(401, 'That PIN is not right');
+  await pinDevice.undo(key);   // a correct PIN only takes back its own count, never earlier wrong ones
   session.actingUserId = u.id; session.actingUntil = Date.now() + ACTING_IDLE;
   await saveSession(session);
   await audit({ id: u.id, name: u.name, via: p.id }, 'pin_unlock', 'devices', p.id, 'Unlocked ' + device.name, device.locationId);

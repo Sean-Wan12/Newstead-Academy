@@ -29,11 +29,18 @@ async function loadRooms() {
   set(sel, html`${S.me.locationIds.map(l => html`<optgroup label="${locName[l] || l}">${S.rooms.filter(r => r.locationId === l).map(r => html`<option value="${r.id}"${S.room && r.id === S.room.id ? html` selected` : ''}>${r.name}</option>`)}</optgroup>`)}`);
 }
 
-async function loadRoom() {
+/* quiet: a background refresh, which redraws only if something changed (so checkboxes, focus and
+   scrolling are left alone when nothing happened) */
+let lastSig = '';
+async function loadRoom(quiet) {
   if (!S.room) return;
   const r = S.room, q = { location: r.locationId, room: r.id };
   const [children, att, entries, status] = await Promise.all([
     api.get('/api/children', q), api.get('/api/attendance', q), api.get('/api/entries', q), api.get('/api/rooms/' + r.id + '/status')]);
+  if (S.room !== r) return;                                   // the room was switched meanwhile
+  const sig = JSON.stringify([r.id, children, att, entries, status, S.me && S.me.actor, S.meta.today]);
+  if (quiet && sig === lastSig) return;
+  lastSig = sig;
   S.children = children; S.att = Object.fromEntries(att.map(a => [a.childId, a])); S.entries = entries; S.status = status;
   const ids = new Set(children.map(c => c.id));
   S.selected.forEach(id => { if (!ids.has(id)) S.selected.delete(id); });
@@ -119,15 +126,23 @@ async function init() {
   if (!S.room) render();
   setHooks({ reload: loadRoom, refreshMe });
   // Keep the ratio and cards current, and notice when a tablet PIN times out
-  setInterval(async () => {
+  // Stay in step with the other tablets and staff in this room: every 10 seconds, as soon as a form
+  // closes, and when the tablet wakes. Never while a form is open, so nothing being typed is lost.
+  let ticks = 0, busy = false;
+  const poll = async () => {
     const d = document.getElementById('modal');
-    if (d && d.open) return;
+    if (busy || document.hidden || (d && d.open)) return;
+    busy = true;
     try {
       // After midnight the header must show the new day (the server already records on it)
-      const m = await api.get('/api/meta'); S.meta.today = m.today;
-      await refreshMe(); await loadRoom();
-    } catch (e) { /* next time */ }
-  }, 30000);
+      if (ticks++ % 6 === 0) { const m = await api.get('/api/meta'); S.meta.today = m.today; }
+      await refreshMe(); await loadRoom(true);
+    } catch (e) { /* next time */ } finally { busy = false; }
+  };
+  setInterval(poll, 10000);
+  document.addEventListener('close', () => setTimeout(poll, 50), true);      // a dialog closed
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  window.addEventListener('na:stale', () => loadRoom());
 }
 
 init().catch(e => { set($('#cards'), html`<p class="form-error">${e.message}</p>`); });

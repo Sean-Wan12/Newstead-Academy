@@ -51,7 +51,7 @@ export async function openTimeline(childId, withPin, reload) {
   const editEntry = id => {
     const e = S.entries.find(x => x.id === id); if (!e) return;
     openEntryForm({ metaTypes: S.meta.entryTypes, type: e.type, title: 'Edit ' + S.meta.entryTypes[e.type].label.toLowerCase(), values: Object.assign({ __time: e.time }, e.data), now: e.time,
-      save: async ({ time, data }) => { await withPin(() => api.patch('/api/entries/' + id, { time: time || undefined, data })); toast('Saved'); after(); } });
+      save: async ({ time, data }) => { await withPin(() => api.patch('/api/entries/' + id, { time: time || undefined, data, rev: e.rev || 0 })); toast('Saved'); after(); } });
   };
   const delEntry = async id => {
     if (!(await confirmBox('Delete this entry? It stays in the records as deleted.', 'Delete', true))) return draw();
@@ -73,6 +73,7 @@ export async function openTimeline(childId, withPin, reload) {
         if (v.status === 'in' || v.status === 'out') { body.checkInTime = v.checkInTime || null; body.droppedOffBy = v.droppedOffBy; }
         if (v.status === 'out') { body.checkOutTime = v.checkOutTime || null; body.pickedUpBy = v.pickedUpBy; }
         if (v.status === 'absent') body.absentReason = v.absentReason;
+        body.rev = att.rev || 0;
         await withPin(() => api.patch('/api/attendance/' + att.id, body));
         toast('Attendance corrected'); after();
       } });
