@@ -11,7 +11,7 @@ const { fail } = require('../lib/http');
 const { check } = require('../lib/validate');
 const { todayISO } = require('../lib/dates');
 const { requireAdmin, requireLocation } = require('../lib/permissions');
-const { newId, mustGet, requireChildAccess, audit } = require('../lib/records');
+const { newId, change, mustGet, requireChildAccess, audit } = require('../lib/records');
 const { ADMINS, created } = require('./_util');
 
 const SCHEMA = {
@@ -45,11 +45,11 @@ async function list({ p, query }) {
     const c = await mustGet('children', v.child, 'Child');
     requireLocation(p, c.locationId);
     await requireChildAccess(p, c, todayISO());
-    return store.query('contacts', x => !x.deleted && (x.childIds || []).includes(c.id));
+    return store.query('contacts', { locationId: c.locationId }, x => !x.deleted && (x.childIds || []).includes(c.id));
   }
   if (!v.location) fail(400, 'Give child or location');
   requireAdmin(p, v.location);
-  return store.query('contacts', x => !x.deleted && x.locationId === v.location);
+  return store.query('contacts', { locationId: v.location }, x => !x.deleted);
 }
 
 async function create({ p, body }) {
@@ -66,17 +66,16 @@ async function update({ p, params, body }) {
   requireAdmin(p, c.locationId);
   const v = check(body, SCHEMA, { partial: true });
   if (v.childIds) { const loc = await checkChildren(p, v.childIds); if (loc !== c.locationId) fail(400, 'Children must be at the contact\'s location'); }
-  Object.assign(c, v, { updatedAt: new Date().toISOString(), updatedBy: p.actor });
-  await getStore().put('contacts', c);
+  const rev = check(body, { rev: { type: 'int', min: 0 } }).rev;   // the version the person opened (stale edits are refused)
+  const saved = await change('contacts', c.id, r => { Object.assign(r, v, { updatedAt: new Date().toISOString(), updatedBy: p.actor }); }, { what: 'Contact', rev });
   await audit(p.actor, 'update', 'contacts', c.id, 'Edited contact', c.locationId);
-  return c;
+  return saved;
 }
 
 async function remove({ p, params }) {
   const c = await mustGet('contacts', params.id, 'Contact');
   requireAdmin(p, c.locationId);
-  c.deleted = true; c.deletedAt = new Date().toISOString();
-  await getStore().put('contacts', c);
+  await change('contacts', c.id, r => { r.deleted = true; r.deletedAt = new Date().toISOString(); }, { what: 'Contact' });
   await audit(p.actor, 'delete', 'contacts', c.id, 'Removed contact', c.locationId);
   return { ok: true };
 }
