@@ -19,7 +19,7 @@ async function timeline({ p, params, query }) {
   const en = await requireChildAccess(p, child, date);
   const store = getStore();
   const att = await store.get('attendance', date + '_' + child.id);
-  const entries = (await store.query('entries', e => e.childId === child.id && e.date === date && !e.deleted));
+  const entries = await store.query('entries', { childId: child.id, date }, e => !e.deleted);
   const events = [];
   if (att && att.checkIn) events.push({ time: att.checkIn.time, kind: 'check_in', by: att.checkIn.by, person: att.checkIn.person });
   if (att && att.checkOut) events.push({ time: att.checkOut.time, kind: 'check_out', by: att.checkOut.by, person: att.checkOut.person });
