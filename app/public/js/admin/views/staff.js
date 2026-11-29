@@ -10,8 +10,10 @@ export async function render(el, ctx) {
   const owner = ctx.me.role === 'owner';
   let users = [], devices = [];
   const roomOpts = () => ctx.rooms.map(r => [r.id, r.name]);
-  const draw = async () => {
-    [users, devices] = await Promise.all([api.get('/api/users', { location: ctx.loc.id }), api.get('/api/devices', { location: ctx.loc.id })]);
+  const draw = async quiet => {
+    const [u2, d2] = await Promise.all([api.get('/api/users', { location: ctx.loc.id }), api.get('/api/devices', { location: ctx.loc.id })]);
+    if (ctx.unchanged('staff', [u2.map(u => Object.assign({}, u, { lastLoginAt: null })), d2]) && quiet) return;
+    [users, devices] = [u2, d2];
     users.sort((a, b) => (a.active === false) - (b.active === false) || ['owner', 'admin', 'teacher'].indexOf(a.role) - ['owner', 'admin', 'teacher'].indexOf(b.role) || a.name.localeCompare(b.name));
     set(el, html`<div class="head-row"><h1>Staff and logins · ${ctx.loc.name}</h1><button type="button" class="btn primary" data-add-user>Add staff</button></div>
       <p class="muted">Supervisors manage educators at their location. Only the owner adds supervisors. No emails are sent: new accounts and resets get a temporary password to pass on in person.</p>
@@ -46,7 +48,7 @@ export async function render(el, ctx) {
     onSubmit: async v => {
       const body = { name: v.name, email: v.email, title: v.title, phone: v.phone, role: v.role, roomIds: v.role === 'teacher' ? v.roomIds : [] };
       if (v.role !== 'owner') body.locationIds = u && u.locationIds && u.locationIds.length ? Array.from(new Set(u.locationIds.concat(ctx.loc.id))) : [ctx.loc.id];
-      if (u) { body.active = v.active; await api.patch('/api/users/' + u.id, body); toast('Saved'); draw(); return; }
+      if (u) { body.active = v.active; body.rev = u.rev || 0; await api.patch('/api/users/' + u.id, body); toast('Saved'); draw(); return; }
       const r = await api.post('/api/users', body);
       draw(); setTimeout(() => showSecret('Account created', 'Temporary password for ' + r.user.name + ' (' + r.user.email + '):', r.temporaryPassword), 0);
     } });
@@ -76,4 +78,5 @@ export async function render(el, ctx) {
   on(el, 'click', '[data-device]', (e, tr) => deviceForm(devices.find(x => x.id === tr.dataset.device)));
   on(el, 'keydown', '[data-user],[data-device]', (e, tr) => { if (e.key === 'Enter') tr.click(); });
   await draw();
+  ctx.live(() => draw(true), 15000);
 }
