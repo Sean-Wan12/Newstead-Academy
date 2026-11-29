@@ -8,23 +8,21 @@
 'use strict';
 const { getStore } = require('./lib/storage');
 const { hashSecret } = require('./lib/passwords');
-const { LOCATIONS, RH_ROOMS, MK_PLACEHOLDER_ROOMS } = require('./lib/locations');
-const { todayISO, addDays, weekdayKey } = require('./lib/dates');
+const { LOCATIONS } = require('./lib/locations');
+const { todayISO, weekdayKey } = require('./lib/dates');
+const { isHosted } = require('./lib/env');
+const { createRng, demoRooms, writeDemoChildren } = require('./lib/demo-data');
 
-if (process.env.NODE_ENV === 'production' || (process.env.STORAGE && process.env.STORAGE !== 'json')) {
-  console.error('seed.js only runs against local JSON storage, never production.'); process.exit(1);
+// The demo logins below are published in the README of a public repository, so this script must
+// never touch a hosted site: hosted sites start from /setup with the SETUP_TOKEN instead
+if (isHosted() || (process.env.STORAGE && process.env.STORAGE !== 'json')) {
+  console.error('seed.js only runs against local JSON storage, never a hosted site or the Supabase database. Use /setup on a hosted site.'); process.exit(1);
 }
 
 // Deterministic random numbers so every seed gives the same demo data
-let s = 20261123;
-const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
-const pick = a => a[Math.floor(rnd() * a.length)];
-const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const rng = createRng(20261123);
+const { rnd, pick, int, id } = rng;
 const pad = (n, w) => String(n).padStart(w, '0');
-let idn = 0;
-const id = prefix => prefix + pad(++idn, 5);
-
-const FIRST = ['Acorn', 'Bramble', 'Clover', 'Dune', 'Ember', 'Fable', 'Gale', 'Hazel', 'Indigo', 'Juniper', 'Kestrel', 'Lark', 'Moss', 'Nimbus', 'Opal', 'Pebble', 'Quill', 'Rowan', 'Sorrel', 'Thistle', 'Umber', 'Vale', 'Wren', 'Yarrow', 'Zephyr', 'Aster', 'Briar', 'Cobble', 'Dandelion', 'Fennel'];
 
 const DEMO = {
   owner: { email: 'owner@demo.newstead.test', password: 'Owner-demo-2026', name: 'Demo Owner' },
@@ -36,19 +34,6 @@ const DEMO = {
   devicePassword: 'Tablet-demo-2026'
 };
 
-/* Age in months for a new child placed in a room of this kind */
-function ageRange(room) {
-  if (room.ageGroup === 'Infant') return [5, 17];
-  if (room.ageGroup === 'Toddler') return [18, 29];
-  if (room.runsAs === 'Kindergarten' && room.ageGroup === 'Preschool') return [45, 58];
-  if (room.ageGroup === 'Kindergarten') return [50, 68];
-  return [30, 46];
-}
-function dobForAge(today, months) {
-  const [y, m] = today.split('-').map(Number), idx = (y * 12 + m - 1) - months;
-  return Math.floor(idx / 12) + '-' + pad(idx % 12 + 1, 2) + '-' + pad(int(1, 28), 2);
-}
-
 async function main() {
   const store = getStore(), reset = process.argv.includes('--reset'), quiet = process.argv.includes('--quiet-day');
   const existing = await store.list('users');
@@ -58,14 +43,8 @@ async function main() {
 
   for (const [i, l] of LOCATIONS.entries()) await store.put('locations', Object.assign({ createdAt: now, sort: i + 1 }, l));
 
-  const rooms = { rh: [], mk: [] };
-  let sort = 0;
-  for (const [loc, list] of [['rh', RH_ROOMS], ['mk', MK_PLACEHOLDER_ROOMS]]) {
-    for (const r of list) {
-      const room = Object.assign({ id: loc + '-' + r.code.toLowerCase(), locationId: loc, operatingCapacity: r.licensedCapacity, mixedAgeApproved: loc === 'rh', archived: false, sort: ++sort, createdAt: now }, r);
-      await store.put('rooms', room); rooms[loc].push(room);
-    }
-  }
+  const rooms = demoRooms(now);
+  for (const loc of ['rh', 'mk']) for (const room of rooms[loc]) await store.put('rooms', room);
 
   // Accounts
   const users = [];
@@ -97,40 +76,8 @@ async function main() {
     await store.put('devices', d); devices.push(d);
   }
 
-  // Children, placements and guardians
-  let childN = 0;
-  const allKids = [];
-  for (const loc of ['rh', 'mk']) {
-    for (const r of rooms[loc]) {
-      const n = Math.max(1, Math.round(r.licensedCapacity * (loc === 'rh' ? 0.6 + rnd() * 0.3 : 0.5 + rnd() * 0.3)));
-      for (let i = 0; i < n; i++) {
-        childN++;
-        const [lo, hi] = ageRange(r), age = int(lo, hi);
-        const child = { id: id('c'), locationId: loc, firstName: pick(FIRST), lastName: 'Demo-' + pad(childN, 3), preferredName: '', dateOfBirth: dobForAge(today, age), status: 'active',
-          allergies: rnd() < 0.12 ? pick(['Peanuts (demo)', 'Dairy (demo)', 'Eggs (demo)']) : '', medicalNotes: '', dietaryNotes: rnd() < 0.08 ? 'Vegetarian (demo)' : '', notes: '', photoPermission: rnd() < 0.8, createdAt: now };
-        await store.put('children', child);
-        const part = rnd() < 0.15;
-        const en = { id: id('e'), childId: child.id, roomId: r.id, locationId: loc, startDate: addDays(today, -int(20, 300)), endDate: null, days: part ? ['mon', 'wed', 'fri'] : ['mon', 'tue', 'wed', 'thu', 'fri'], notes: '', createdAt: now };
-        await store.put('enrollments', en);
-        allKids.push({ child, room: r, en });
-        const g = { id: id('g'), locationId: loc, childIds: [child.id], firstName: pick(['Demo', 'Sample', 'Test']), lastName: 'Parent-' + pad(childN, 3), relationship: pick(['Parent', 'Mother', 'Father', 'Guardian']),
-          phone: '(555) 01' + pad(childN % 100, 2) + '-' + pad(int(0, 9999), 4), email: 'guardian' + pad(childN, 3) + '@example.test', isGuardian: true, authorizedPickup: true, emergencyContact: true, notes: '', createdAt: now };
-        await store.put('contacts', g);
-        if (rnd() < 0.4) await store.put('contacts', { id: id('g'), locationId: loc, childIds: [child.id], firstName: 'Demo', lastName: 'Grandparent-' + pad(childN, 3), relationship: 'Grandparent', phone: '(555) 0199-' + pad(int(0, 9999), 4), email: null, isGuardian: false, authorizedPickup: true, emergencyContact: true, notes: '', createdAt: now });
-      }
-    }
-  }
-  // A few upcoming starts and one booked room move, so the forecast has plans
-  for (let i = 0; i < 4; i++) {
-    childN++;
-    const r = rooms.rh[i % 3];
-    const c = { id: id('c'), locationId: 'rh', firstName: pick(FIRST), lastName: 'Demo-' + pad(childN, 3), preferredName: '', dateOfBirth: dobForAge(today, int(16, 20)), status: 'upcoming', allergies: '', medicalNotes: '', dietaryNotes: '', notes: 'Upcoming start (demo)', photoPermission: true, createdAt: now };
-    await store.put('children', c);
-    await store.put('enrollments', { id: id('e'), childId: c.id, roomId: r.id, locationId: 'rh', startDate: addDays(today, 30 * (i + 1)), endDate: null, days: ['mon', 'tue', 'wed', 'thu', 'fri'], notes: '', createdAt: now });
-  }
-  // One child with a booked leaving date (shows in the forecast)
-  const w = allKids.find(k => k.room.id === 'rh-p3');
-  if (w) { w.en.endDate = addDays(today, 45); await store.put('enrollments', w.en); }
+  // Children, placements and guardians (lib/demo-data.js, shared with the hosted setup page)
+  const allKids = await writeDemoChildren(store, { rooms, today, now, rng });
 
   // Today's sample activity
   if (!quiet && !['sat', 'sun'].includes(weekdayKey(today))) {
