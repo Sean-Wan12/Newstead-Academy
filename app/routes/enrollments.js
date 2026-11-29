@@ -11,7 +11,7 @@ const { fail } = require('../lib/http');
 const { check } = require('../lib/validate');
 const { addDays, DAY_KEYS } = require('../lib/dates');
 const { requireAdmin, isAdminFor, deny } = require('../lib/permissions');
-const { newId, mustGet, enrollmentsOf, audit } = require('../lib/records');
+const { newId, change, mustGet, enrollmentsOf, audit } = require('../lib/records');
 const { ADMINS, created } = require('./_util');
 
 const WEEKDAYS = DAY_KEYS.filter(d => d !== 'sun' && d !== 'sat');
@@ -37,8 +37,7 @@ async function createEnrollment(p, v) {
   if (clash) fail(409, 'This child already has a placement starting ' + clash.startDate + '. Edit or remove that one first.');
   for (const e of existing) {
     if (!e.endDate || e.endDate >= v.startDate) {                 // still open on the new start date: end it the day before
-      e.endDate = addDays(v.startDate, -1); e.updatedAt = new Date().toISOString(); e.endedBy = 'move';
-      await store.put('enrollments', e);
+      await change('enrollments', e.id, r => { if (!r.endDate || r.endDate >= v.startDate) { r.endDate = addDays(v.startDate, -1); r.updatedAt = new Date().toISOString(); r.endedBy = 'move'; } }, { what: 'Placement' });
     }
   }
   const en = { id: newId(), childId: child.id, roomId: room.id, locationId: room.locationId, startDate: v.startDate, endDate: v.endDate || null,
@@ -58,7 +57,7 @@ async function list({ p, query }) {
   }
   if (!v.location) fail(400, 'Give child or location');
   requireAdmin(p, v.location);
-  return store.query('enrollments', e => e.locationId === v.location && !e.deleted && (!v.room || e.roomId === v.room));
+  return store.query('enrollments', Object.assign({ locationId: v.location }, v.room ? { roomId: v.room } : {}), e => !e.deleted);
 }
 
 async function create({ p, body }) {
@@ -75,17 +74,16 @@ async function update({ p, params, body }) {
   const others = (await enrollmentsOf(en.childId)).filter(e => e.id !== en.id);
   const overlap = others.find(e => (!e.endDate || e.endDate >= next.startDate) && (!next.endDate || next.endDate >= e.startDate));
   if (overlap) fail(409, 'Those dates overlap another placement (' + overlap.startDate + ' to ' + (overlap.endDate || 'open') + ')');
-  Object.assign(en, v, { updatedAt: new Date().toISOString(), updatedBy: p.actor });
-  await getStore().put('enrollments', en);
+  const rev = check(body, { rev: { type: 'int', min: 0 } }).rev;   // the version the person opened (stale edits are refused)
+  const saved = await change('enrollments', en.id, r => { Object.assign(r, v, { updatedAt: new Date().toISOString(), updatedBy: p.actor }); }, { what: 'Placement', rev });
   await audit(p.actor, 'update', 'enrollments', en.id, 'Edited placement ' + Object.keys(v).join(', '), en.locationId);
-  return en;
+  return saved;
 }
 
 async function remove({ p, params }) {
   const en = await mustGet('enrollments', params.id, 'Placement');
   if (!isAdminFor(p, en.locationId)) deny();
-  en.deleted = true; en.deletedAt = new Date().toISOString();
-  await getStore().put('enrollments', en);
+  await change('enrollments', en.id, r => { r.deleted = true; r.deletedAt = new Date().toISOString(); }, { what: 'Placement' });
   await audit(p.actor, 'delete', 'enrollments', en.id, 'Removed placement', en.locationId);
   return { ok: true };
 }
