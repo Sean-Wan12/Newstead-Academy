@@ -35,7 +35,8 @@ def rec(srv, who, ids):
     e = lambda room: next(x['id'] for x in ents if x['roomId'] == room)
     contact = lambda cid: o.get('/api/contacts?child=' + cid).json[0]['id']
     en = lambda cid: o.get('/api/enrollments?child=' + cid).json[-1]['id'] if cid != mk else None
-    return {'t1': t1, 'p1': p1, 'mk': mk, 'e_t1': e('rh-t1'), 'e_p1': e('rh-p1'), 'c_t1': contact(t1), 'c_mk': o.get('/api/contacts?child=' + mk).json[0]['id'],
+    shift = o.post('/api/staff-attendance/clock-in', {'roomId': 'rh-t2', 'userId': 'u-t-rh-t2b'}).json['id']
+    return {'shift': shift, 't1': t1, 'p1': p1, 'mk': mk, 'e_t1': e('rh-t1'), 'e_p1': e('rh-p1'), 'c_t1': contact(t1), 'c_mk': o.get('/api/contacts?child=' + mk).json[0]['id'],
             'en_t1': o.get('/api/enrollments?child=' + t1).json[-1]['id'], 'en_mk': o.get('/api/enrollments?child=' + mk).json[-1]['id']}
 
 
@@ -185,6 +186,9 @@ def denied_writes(rec):
         ('POST', '/api/auth/pin-unlock', {'userId': 'u-t-rh-t1', 'pin': '2580'}, set(ROLES) - {'tablet', 'tablet_pin'}),
         ('POST', '/api/auth/password', {'currentPassword': 'x', 'newPassword': 'y' * 12}, {'tablet', 'tablet_pin', 'anon'}),
         ('POST', '/api/auth/pin-lock', {}, set(ROLES) - {'tablet', 'tablet_pin'}),
+        ('POST', '/api/setup/demo', {'action': 'remove'}, set(ROLES) - {'owner'}),
+        ('POST', '/api/setup/demo', {'action': 'load'}, set(ROLES) - {'owner'}),
+        ('PATCH', '/api/staff-attendance/{shift}', {'reason': 'x', 'in': '07:00'}, NOT_RH_ADMIN),
         ('POST', '/api/entries/nap-end', {'childIds': ['{p1}']}, {'tablet', 'anon'}),   # others get a per-child "no sleep in progress"; a sleeping child of another room is refused (test_sleep_*)
         ('POST', '/api/attendance/undo', {'childId': '{p1}'}, {'teacher', 'assistant', 'tablet', 'tablet_pin', 'sup_mk', 'anon'}),
         ('PATCH', '/api/attendance/2026-11-23_{mk}', {'reason': 'x', 'status': 'none'}, set(ROLES) - MK_ADMIN),
@@ -281,3 +285,17 @@ def test_sleeping_child_of_another_room_cannot_be_woken_by_another_room(srv, who
         assert who[role].post('/api/entries/nap-end', {'childIds': [kid]}).status == 403, role
         assert who[role].post('/api/entries/%s/sleep-check' % r.json[0]['id'], {}).status == 403, role
     assert not [e for e in who['owner'].get('/api/entries?location=rh&type=nap').json if e['childId'] == kid][0]['data'].get('end')
+
+
+def test_supervisor_corrects_a_shift_with_history_and_stale_check(who, rec):
+    s = who['sup_rh']
+    cur = [x for x in s.get('/api/staff-attendance?location=rh').json if x['id'] == rec['shift']][0]
+    assert s.patch('/api/staff-attendance/' + rec['shift'], {'in': '07:30'}).status == 400, 'a reason is required'
+    r = s.patch('/api/staff-attendance/' + rec['shift'], {'in': '07:30', 'out': '07:00', 'reason': 'typo'})
+    assert r.status == 400
+    r = s.patch('/api/staff-attendance/' + rec['shift'], {'in': '07:30', 'reason': 'Arrived earlier', 'rev': cur.get('rev', 0)})
+    assert r.status == 200 and r.json['in'] == '07:30' and r.json['history'][-1]['before']['in'] == cur['in']
+    r = s.patch('/api/staff-attendance/' + rec['shift'], {'in': '07:45', 'reason': 'again', 'rev': cur.get('rev', 0)})
+    assert r.status == 409 and r.json['details']['code'] == 'stale'
+    assert who['sup_mk'].patch('/api/staff-attendance/' + rec['shift'], {'in': '07:00', 'reason': 'x'}).status == 403
+
