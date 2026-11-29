@@ -1,0 +1,8 @@
+# Never upload local data, development tools or the local demo seed (its logins are public)
+.data/
+dev/
+seed.js
+test-output/
+*.png
+.env
+.env.*
