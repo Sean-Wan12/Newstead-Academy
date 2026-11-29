@@ -157,7 +157,8 @@ def test_staff_join_leave_and_infant_ratio_3_to_10(srv, o):
     # a supervisor moving someone to another room closes the first shift
     assert s.post('/api/staff-attendance/clock-in', {'roomId': 'mk-t1', 'userId': 'u-t-mk-i1'}).status == 200
     shifts = [x for x in s.get('/api/staff-attendance?location=mk').json if x['userId'] == 'u-t-mk-i1']
-    assert len(shifts) == 2 and shifts[0]['out'] and not [x for x in shifts if x['roomId'] == 'mk-t1'][0]['out']
+    by_room = {x['roomId']: x for x in shifts}       # lists come back in id order on Supabase, insertion order on JSON files
+    assert len(shifts) == 2 and by_room['mk-i1']['out'] and not by_room['mk-t1']['out']
 
 
 def test_dashboard_numbers_match_the_records(srv, o):
@@ -232,8 +233,9 @@ def test_dst_and_year_end_use_toronto_wall_clock(srv, when, today, now):
     srv.set_time('2026-11-23 10:00')
 
 
-def test_withdrawn_children_leave_room_lists(srv, o):
-    s = srv.user('sup_rh')
+def test_withdrawn_children_leave_room_lists(srv):
+    # Fresh sign-ins: the clock jumps of the DST tests can let a sign-in purge older sessions (5% of sign-ins tidy up)
+    o, s = srv.user('owner'), srv.user('sup_rh')
     c = kids(o, 'rh-k1')[0]
     assert s.patch('/api/children/' + c, {'status': 'withdrawn'}).status == 200
     assert c not in [x['id'] for x in o.get('/api/children?location=rh&room=rh-k1&status=active').json]
