@@ -14,9 +14,10 @@ export async function render(el, ctx) {
     { k: 'operatingCapacity', label: 'Operating capacity', type: 'number', min: 0, max: 100, hint: 'Your chosen limit; not above licensed' },
     { k: 'mixedAgeApproved', label: 'Mixed-age grouping approved (O. Reg. 137/15 s. 8)', type: 'checkbox', wide: true },
     { k: 'placeholder', label: 'Placeholder: capacity not yet confirmed from the licence', type: 'checkbox', wide: true }];
-  const draw = async () => {
+  const draw = async quiet => {
     await ctx.loadRooms();
     const dash = await api.get('/api/dashboard', { location: ctx.loc.id });
+    if (ctx.unchanged('rooms', [ctx.rooms, dash.rooms.map(r => r.capacity)]) && quiet) return;
     const placed = Object.fromEntries(dash.rooms.map(r => [r.room.id, r.capacity.placed]));
     const total = ctx.rooms.reduce((s, r) => s + r.licensedCapacity, 0);
     set(el, html`<div class="head-row"><h1>Rooms · ${ctx.loc.name}</h1><button type="button" class="btn primary" data-add>Add a room</button></div>
@@ -31,11 +32,12 @@ export async function render(el, ctx) {
     actions: r ? [{ label: 'Archive room', danger: true, onClick: async () => { if (!(await confirmBox('Archive ' + r.name + '? This only works when no children are placed in it.', 'Archive', true))) return; try { await api.del('/api/rooms/' + r.id); toast('Archived'); } catch (e) { toast(e.message, true); } draw(); } }] : [],
     onSubmit: async v => {
       const body = Object.assign({}, v, { runsAs: v.runsAs || v.ageGroup, code: v.code || undefined });
-      const res = r ? await api.patch('/api/rooms/' + r.id, body) : await api.post('/api/rooms', Object.assign({ locationId: ctx.loc.id }, body));
+      const res = r ? await api.patch('/api/rooms/' + r.id, Object.assign(body, { rev: r.rev || 0 })) : await api.post('/api/rooms', Object.assign({ locationId: ctx.loc.id }, body));
       toast((res.warnings || []).join(' ') || 'Saved', !!(res.warnings || []).length); draw();
     } });
   on(el, 'click', '[data-add]', () => form(null));
   on(el, 'click', '[data-room]', (e, tr) => form(ctx.rooms.find(r => r.id === tr.dataset.room)));
   on(el, 'keydown', '[data-room]', (e, tr) => { if (e.key === 'Enter') form(ctx.rooms.find(r => r.id === tr.dataset.room)); });
   await draw();
+  ctx.live(() => draw(true), 15000);
 }
