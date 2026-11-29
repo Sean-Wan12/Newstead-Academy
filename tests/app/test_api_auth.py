@@ -20,9 +20,10 @@ def test_cookie_is_httponly_samesite_strict_and_session_rotates_on_login(srv):
 
 def test_tampered_forged_and_signed_out_cookies_are_rejected(srv):
     c = srv.user('teacher')
-    name, val = next(iter(c.cookies.items()))
+    name, val = next((k, v) for k, v in c.cookies.items() if k.endswith('na_sid'))
     token, sig = val.rsplit('.', 1)
-    for bad in [token + '.' + sig[:-2] + ('AA' if not sig.endswith('AA') else 'BB'), 'x' + val[1:], token, '.' + sig, 'a' * 300, val + '%00']:
+    flip = lambda ch: 'y' if ch == 'x' else 'x'     # always a different first character (a fixed 'x' was flaky 1 time in 64)
+    for bad in [token + '.' + sig[:-2] + ('AA' if not sig.endswith('AA') else 'BB'), flip(val[0]) + val[1:], token, '.' + sig, 'a' * 300, val + '%00']:
         x = srv.client(); x.cookies = {name: bad}
         assert x.get('/api/auth/me').json['signedIn'] is False
         assert x.get('/api/meta').status == 401
