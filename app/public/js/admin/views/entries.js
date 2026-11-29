@@ -14,9 +14,11 @@ export async function render(el, ctx) {
   if (f.child) f.from = addDays(ctx.meta.today, -14);
   const types = ctx.meta.entryTypes;
   let children = [], list = [];
-  const draw = async () => {
-    [children, list] = await Promise.all([api.get('/api/children', { location: ctx.loc.id, status: 'all' }),
+  const draw = async quiet => {
+    const [c2, l2] = await Promise.all([api.get('/api/children', { location: ctx.loc.id, status: 'all' }),
       api.get('/api/entries', { location: ctx.loc.id, from: f.from, to: f.to, room: f.room, child: f.child, type: f.type, unreviewed: f.unreviewed ? 'true' : '' })]);
+    if (ctx.unchanged('entries', [c2, l2, f]) && quiet) return;
+    [children, list] = [c2, l2];
     const kid = id => children.find(c => c.id === id);
     list.reverse();
     set(el, html`<div class="head-row"><h1>Daily entries · ${ctx.loc.name}</h1><button type="button" class="btn primary" data-add>Add an entry</button></div>
@@ -41,11 +43,12 @@ export async function render(el, ctx) {
   on(el, 'click', '[data-del]', async (e, b) => { if (await confirmBox('Delete this entry? It is kept in the records as deleted.', 'Delete', true)) { try { await api.del('/api/entries/' + b.dataset.del); toast('Deleted'); } catch (x) { toast(x.message, true); } draw(); } });
   on(el, 'click', '[data-edit]', (e, b) => { const en = list.find(x => x.id === b.dataset.edit);
     openEntryForm({ metaTypes: types, type: en.type, title: 'Edit ' + types[en.type].label.toLowerCase(), values: Object.assign({ __time: en.time }, en.data), now: en.time,
-      save: async ({ time, data }) => { await api.patch('/api/entries/' + en.id, { time: time || undefined, data }); toast('Saved'); draw(); } }); });
+      save: async ({ time, data }) => { await api.patch('/api/entries/' + en.id, { time: time || undefined, data, rev: en.rev || 0 }); toast('Saved'); draw(); } }); });
   on(el, 'click', '[data-add]', () => openForm({ title: 'Add an entry', intro: 'Supervisors can add entries for past days.',
     fields: [{ k: 'childId', label: 'Child', type: 'select', required: true, options: children.filter(c => c.status !== 'withdrawn').map(c => [c.id, childName(c)]) }, { k: 'date', label: 'Day', type: 'date', required: true },
       { k: 'type', label: 'Type', type: 'select', options: Object.entries(types).map(([k, t]) => [k, t.label]) }], values: { date: f.to, childId: f.child },
     onSubmit: v => { setTimeout(() => openEntryForm({ metaTypes: types, type: v.type, title: types[v.type].label + ' for ' + childName(children.find(c => c.id === v.childId)) + ', ' + fmtDate(v.date), now: '12:00',
       save: async ({ time, data }) => { await api.post('/api/entries', { childIds: [v.childId], type: v.type, date: v.date, time: time || undefined, data }); toast('Entry added'); draw(); } }), 0); } }));
   await draw();
+  ctx.live(() => draw(true), 12000);
 }
