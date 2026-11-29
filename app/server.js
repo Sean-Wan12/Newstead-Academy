@@ -11,12 +11,13 @@ const { handleApi } = require('./api/_router');
 const { setSecurityHeaders } = require('./lib/http');
 const { getStore } = require('./lib/storage');
 const { purgeExpired } = require('./lib/sessions');
+const { purgeThrottle } = require('./lib/rate-limit');
 const { sessionSecret } = require('./lib/secret');
 
 const PUBLIC = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 // Clean page URLs
-const PAGES = { '/': '/index.html', '/login': '/login.html', '/admin': '/admin.html', '/teacher': '/teacher.html' };
+const PAGES = { '/': '/index.html', '/login': '/login.html', '/admin': '/admin.html', '/teacher': '/teacher.html', '/setup': '/setup.html' };
 
 function serveStatic(req, res) {
   setSecurityHeaders(res);
@@ -39,9 +40,9 @@ async function start() {
   const store = getStore();
   sessionSecret();   // fail fast if production is missing SESSION_SECRET
   const users = await store.list('users');
-  if (!users.length) console.warn('No accounts yet. Run "node app/seed.js" to create the demo data and logins.');
+  if (!users.length) console.warn('No accounts yet. Run "node app/seed.js --reset" for local demo logins, or open /setup (needs SETUP_TOKEN).');
   await purgeExpired();
-  setInterval(() => purgeExpired().catch(() => {}), 3600e3).unref();
+  setInterval(() => { purgeExpired().catch(() => {}); purgeThrottle().catch(() => {}); }, 3600e3).unref();
 
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/api/')) handleApi(req, res);
