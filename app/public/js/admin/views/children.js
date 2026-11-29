@@ -25,8 +25,9 @@ const daysText = days => (days || []).length === 5 && !days.includes('sat') && !
 export async function render(el, ctx) {
   let status = 'active', room = '', q = '';
   const roomOpts = () => ctx.rooms.map(r => [r.id, r.name]);
-  const draw = async () => {
+  const draw = async quiet => {
     const list = await api.get('/api/children', { location: ctx.loc.id, status: status === 'all' ? 'all' : status });
+    if (ctx.unchanged('children', [list, q, room, status]) && quiet) return;
     const needle = q.trim().toLowerCase();
     const rows = list.filter(c => (!room || c.roomId === room || (room === 'none' && !c.roomId)) && (!needle || childName(c).toLowerCase().includes(needle) || c.firstName.toLowerCase().includes(needle)));
     set(el, html`<div class="head-row"><h1>Children · ${ctx.loc.name}</h1><button type="button" class="btn primary" data-add>Add a child</button></div>
@@ -58,6 +59,7 @@ export async function render(el, ctx) {
   on(el, 'click', '[data-child]', (e, tr) => openChild(tr.dataset.child, ctx, draw));
   on(el, 'keydown', '[data-child]', (e, tr) => { if (e.key === 'Enter') openChild(tr.dataset.child, ctx, draw); });
   await draw();
+  ctx.live(() => draw(true), 15000);
 }
 
 /* The child's page in a dialog: profile, placements, contacts */
@@ -85,7 +87,7 @@ async function openChild(id, ctx, refreshList) {
     <footer><span class="spacer"></span><button type="button" class="btn primary" data-close>Done</button></footer></div>`);
   d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
   d.querySelector('[data-edit]').onclick = () => openForm({ title: 'Edit ' + childName(c), fields: PROFILE, values: c, actions: [{ label: 'Back', onClick: () => { again(); return false; } }],
-    onSubmit: async v => { await api.patch('/api/children/' + c.id, v); toast('Saved'); again(); return false; } });
+    onSubmit: async v => { await api.patch('/api/children/' + c.id, Object.assign({}, v, { rev: c.rev || 0 })); toast('Saved'); again(); return false; } });
   d.querySelector('[data-move]').onclick = () => openForm({ title: 'Place ' + childName(c) + ' in a room', intro: 'If the child has an open placement, it ends the day before the new start date.',
     fields: [{ k: 'roomId', label: 'Room', type: 'select', required: true, options: ctx.rooms.map(r => [r.id, r.name + ' (' + r.ageGroup + ')']) }, { k: 'startDate', label: 'Start date', type: 'date', required: true },
       { k: 'endDate', label: 'End date (optional)', type: 'date' }, { k: 'days', label: 'Days', type: 'checkboxes', options: DAYS.map(x => [x, DAY_LABELS[x]]), wide: true }],
@@ -94,10 +96,10 @@ async function openChild(id, ctx, refreshList) {
   d.querySelectorAll('[data-en]').forEach(b => { b.onclick = () => { const e = c.enrollments.find(x => x.id === b.dataset.en); openForm({ title: 'Edit placement in ' + ctx.roomName(e.roomId),
     fields: [{ k: 'startDate', label: 'Start date', type: 'date', required: true }, { k: 'endDate', label: 'End date', type: 'date', hint: 'Leave empty if open' }, { k: 'days', label: 'Days', type: 'checkboxes', options: DAYS.map(x => [x, DAY_LABELS[x]]), wide: true }],
     values: e, actions: [{ label: 'Delete placement', danger: true, onClick: async () => { if (await confirmBox('Delete this placement? Use this only for a placement entered in error.', 'Delete', true)) { await api.del('/api/enrollments/' + e.id); toast('Deleted'); } again(); return false; } }],
-    onSubmit: async v => { await api.patch('/api/enrollments/' + e.id, Object.assign(v, { endDate: v.endDate || null })); toast('Saved'); again(); return false; } }); }; });
+    onSubmit: async v => { await api.patch('/api/enrollments/' + e.id, Object.assign(v, { endDate: v.endDate || null, rev: e.rev || 0 })); toast('Saved'); again(); return false; } }); }; });
   const contactForm = k => openForm({ title: k ? 'Edit contact' : 'Add a contact for ' + childName(c), fields: CONTACT, values: k || { isGuardian: true, authorizedPickup: true, emergencyContact: true },
     actions: k ? [{ label: 'Remove', danger: true, onClick: async () => { await api.del('/api/contacts/' + k.id); toast('Removed'); again(); return false; } }] : [],
-    onSubmit: async v => { const body = Object.assign(v, { email: v.email || null }); if (k) await api.patch('/api/contacts/' + k.id, body); else await api.post('/api/contacts', Object.assign(body, { childIds: [c.id] })); toast('Saved'); again(); return false; } });
+    onSubmit: async v => { const body = Object.assign(v, { email: v.email || null }); if (k) await api.patch('/api/contacts/' + k.id, Object.assign(body, { rev: k.rev || 0 })); else await api.post('/api/contacts', Object.assign(body, { childIds: [c.id] })); toast('Saved'); again(); return false; } });
   d.querySelector('[data-contact]').onclick = () => contactForm(null);
   d.querySelectorAll('[data-ct]').forEach(b => { b.onclick = () => contactForm(c.contacts.find(x => x.id === b.dataset.ct)); });
   d.querySelector('[data-remove]').onclick = async () => {
