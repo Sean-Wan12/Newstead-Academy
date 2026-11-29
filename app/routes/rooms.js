@@ -12,7 +12,7 @@ const { check } = require('../lib/validate');
 const { RULES, AGE_GROUPS } = require('../lib/rules');
 const { todayISO } = require('../lib/dates');
 const { requireLocation, requireAdmin, requireRoom, canUseRoom } = require('../lib/permissions');
-const { newId, mustGet, audit } = require('../lib/records');
+const { newId, change, mustGet, audit } = require('../lib/records');
 const { ADMINS, created } = require('./_util');
 
 const SCHEMA = {
@@ -39,7 +39,7 @@ function finish(room) {
 async function list({ p, query }) {
   const v = check(query, { location: { type: 'id', required: true } });
   requireLocation(p, v.location);
-  const rooms = await getStore().query('rooms', r => r.locationId === v.location && !r.archived);
+  const rooms = await getStore().query('rooms', { locationId: v.location }, r => !r.archived);
   return rooms.filter(r => canUseRoom(p, r)).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name));
 }
 async function one({ p, params }) {
@@ -61,20 +61,19 @@ async function update({ p, params, body }) {
   const room = await mustGet('rooms', params.id, 'Room');
   requireAdmin(p, room.locationId);
   const v = check(body, SCHEMA, { partial: true });
-  Object.assign(room, v, { updatedAt: new Date().toISOString() });
-  const warnings = finish(room);
-  await getStore().put('rooms', room);
-  await audit(p.actor, 'update', 'rooms', room.id, 'Edited room ' + room.name, room.locationId);
-  return Object.assign({}, room, { warnings });
+  const rev = check(body, { rev: { type: 'int', min: 0 } }).rev;   // the version the person opened (stale edits are refused)
+  let warnings = [];
+  const saved = await change('rooms', room.id, r => { Object.assign(r, v, { updatedAt: new Date().toISOString() }); warnings = finish(r); }, { what: 'Room', rev });
+  await audit(p.actor, 'update', 'rooms', room.id, 'Edited room ' + saved.name, room.locationId);
+  return Object.assign({}, saved, { warnings });
 }
 async function archive({ p, params }) {
   const room = await mustGet('rooms', params.id, 'Room');
   requireAdmin(p, room.locationId);
   const today = todayISO();
-  const busy = await getStore().query('enrollments', e => e.roomId === room.id && !e.deleted && (!e.endDate || e.endDate >= today));
+  const busy = await getStore().query('enrollments', { roomId: room.id }, e => !e.deleted && (!e.endDate || e.endDate >= today));
   if (busy.length) fail(409, busy.length + ' current or future placement(s) use this room. Move those children first.');
-  room.archived = true; room.archivedAt = new Date().toISOString();
-  await getStore().put('rooms', room);
+  await change('rooms', room.id, r => { r.archived = true; r.archivedAt = new Date().toISOString(); }, { what: 'Room' });
   await audit(p.actor, 'archive', 'rooms', room.id, 'Archived room ' + room.name, room.locationId);
   return { ok: true };
 }
