@@ -10,7 +10,7 @@ const { ADMINS } = require('./_util');
 async function list({ p, query }) {
   const v = check(query, { location: { type: 'id' }, limit: { type: 'int', min: 1, max: 500 } });
   if (v.location) requireAdmin(p, v.location); else if (!isOwner(p)) fail(400, 'Choose a location');
-  const rows = await getStore().query('audit', a => !v.location || a.locationId === v.location);
+  const rows = await getStore().query('audit', v.location ? { locationId: v.location } : {});
   return rows.sort((a, b) => b.at.localeCompare(a.at)).slice(0, v.limit || 100);
 }
 
