@@ -16,6 +16,35 @@ async function mustGet(coll, id, what) {
   return rec;
 }
 
+/* Changes an existing record atomically (GitHub issue #8): fn(record) edits the current stored copy,
+   and nothing else can save that record between the read and the write. fn must only change the
+   record (it can run again if someone else saved first) and may throw an HttpError to refuse.
+   opts.rev: the record's rev when the person opened it. If someone else has saved it since, the
+   change is refused with 409 { code: 'stale' } instead of overwriting their work.
+   Every change adds 1 to record.rev, which the API returns so the screens can send it back. */
+async function change(coll, id, fn, opts) {
+  const o = opts || {}, what = o.what || 'Record';
+  const rec = await getStore().update(coll, id, r => {
+    if (r.deleted && !o.includeDeleted) fail(404, what + ' not found');
+    if (o.rev != null && (r.rev || 0) !== o.rev) {
+      fail(409, 'Someone else changed this ' + what.toLowerCase() + ' after you opened it, so your change was not saved. The screen now shows their version: check it and try again.', { code: 'stale' });
+    }
+    fn(r);
+    r.rev = (r.rev || 0) + 1;
+  });
+  if (!rec) fail(404, what + ' not found');
+  return rec;
+}
+/* Like change(), but creates the record from makeBlank() first if it does not exist yet */
+async function changeOrCreate(coll, id, makeBlank, fn, opts) {
+  const store = getStore();
+  const cur = await store.update(coll, id, r => { fn(r); r.rev = (r.rev || 0) + 1; });
+  if (cur) return cur;
+  const fresh = makeBlank(); fn(fresh); fresh.rev = 1;
+  if (await store.insert(coll, fresh)) return fresh;
+  return change(coll, id, fn, opts);           // created by someone else a moment ago: change theirs
+}
+
 /* Enrollments are room placements: { childId, roomId, locationId, startDate, endDate|null, days: ['mon',...] } */
 async function enrollmentsOf(childId) {
   return (await getStore().query('enrollments', { childId })).filter(e => !e.deleted).sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -26,10 +55,11 @@ async function enrollmentOn(childId, date) {
 /* Children placed in a room on a date, with their enrollment. Withdrawn children are excluded. */
 async function childrenInRoom(roomId, date) {
   const store = getStore();
-  const ens = (await store.query('enrollments', e => e.roomId === roomId && !e.deleted && inRange(date, e.startDate, e.endDate)));
+  const ens = await store.query('enrollments', { roomId }, e => !e.deleted && inRange(date, e.startDate, e.endDate));
+  const kids = Object.fromEntries((await store.getMany('children', ens.map(e => e.childId))).map(c => [c.id, c]));
   const out = [];
   for (const e of ens) {
-    const c = await store.get('children', e.childId);
+    const c = kids[e.childId];
     if (c && !c.deleted && c.status === 'active') out.push({ child: c, enrollment: e, scheduled: !e.days || !e.days.length || e.days.includes(weekdayKey(date)) });
   }
   return out.sort((a, b) => displayName(a.child).localeCompare(displayName(b.child)));
@@ -61,4 +91,4 @@ function publicDevice(d) {
   return rest;
 }
 
-module.exports = { newId, mustGet, enrollmentsOf, enrollmentOn, childrenInRoom, displayName, requireChildAccess, audit, publicUser, publicDevice };
+module.exports = { newId, mustGet, change, changeOrCreate, enrollmentsOf, enrollmentOn, childrenInRoom, displayName, requireChildAccess, audit, publicUser, publicDevice };
