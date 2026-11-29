@@ -16,7 +16,7 @@ function sessionSecret() {
     if (env.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
     cached = env; return cached;
   }
-  if (process.env.NODE_ENV === 'production') throw new Error('SESSION_SECRET is required in production');
+  if (require('./env').isHosted()) throw new Error('SESSION_SECRET is required on a hosted site (at least 32 random characters; see "Deploying" in app/README.md)');
   const dir = process.env.DATA_DIR || path.join(__dirname, '..', '.data');
   const file = path.join(dir, '.dev-secret');
   try { cached = fs.readFileSync(file, 'utf8').trim(); } catch (e) { cached = ''; }
