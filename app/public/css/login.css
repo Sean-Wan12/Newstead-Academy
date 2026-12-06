@@ -1,8 +1,10 @@
-/* Sign-in page */
-.login-page { display: grid; place-items: center; min-height: 100vh; padding: 1rem; background: linear-gradient(160deg, #e3eef6, #f6f7f9); }
-.login-card { background: #fff; width: min(420px, 100%); padding: 1.6rem; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
-.login-card h1 { color: var(--brand); }
+/* Sign-in and setup cards (setup.html; the sign-in itself now lives on the home page, home.css) */
+.login-page { display: grid; place-items: center; min-height: 100vh; padding: 1rem; background: linear-gradient(160deg, var(--brand-soft), var(--bg) 55%, var(--accent-soft)); }
+.login-card { background: var(--panel); width: min(440px, 100%); padding: 1.6rem; border-radius: 16px; box-shadow: var(--shadow); border-top: 5px solid var(--brand); }
+.login-card h1 { color: var(--brand-strong); }
 .tabs { display: flex; border-bottom: 1px solid var(--line); margin: 1rem 0; }
-.tabs [role=tab] { flex: 1; border: 0; background: none; font: inherit; padding: .6rem; cursor: pointer; border-bottom: 3px solid transparent; color: var(--muted); }
-.tabs [role=tab][aria-selected="true"] { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+.tabs [role=tab] { flex: 1; border: 0; background: none; font: inherit; padding: .6rem; cursor: pointer; border-bottom: 3px solid transparent; color: var(--muted); border-radius: 8px 8px 0 0; }
+.tabs [role=tab]:hover { background: var(--brand-tint); color: var(--ink); }
+.tabs [role=tab][aria-selected="true"] { color: var(--brand-strong); border-bottom-color: var(--brand); font-weight: 600; }
+.tabs [role=tab][aria-disabled="true"] { color: var(--muted); cursor: default; }
 #changeForm h2 { margin-top: .5rem; }
