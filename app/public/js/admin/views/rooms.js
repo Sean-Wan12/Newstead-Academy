@@ -38,6 +38,7 @@ export async function render(el, ctx) {
   on(el, 'click', '[data-add]', () => form(null));
   on(el, 'click', '[data-room]', (e, tr) => form(ctx.rooms.find(r => r.id === tr.dataset.room)));
   on(el, 'keydown', '[data-room]', (e, tr) => { if (e.key === 'Enter') form(ctx.rooms.find(r => r.id === tr.dataset.room)); });
-  await draw();
+  // The refresh starts now, not after the first draw, so it never waits on a slow first load
   ctx.live(() => draw(true), 15000);
+  await draw();
 }
