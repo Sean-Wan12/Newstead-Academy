@@ -101,8 +101,10 @@ async function update({ p, params, body }) {
 async function remove({ p, params }) {
   const c = await mustGet('children', params.id, 'Child');
   requireAdmin(p, c.locationId);
-  await change('children', c.id, r => { r.deleted = true; r.deletedAt = new Date().toISOString(); r.deletedBy = p.actor; }, { what: 'Child' });
-  await audit(p.actor, 'delete', 'children', c.id, 'Removed child record', c.locationId);
+  await change('children', c.id, r => { r.deleted = true; r.deletedAt = new Date().toISOString(); r.deletedBy = p.actor; r.hasPhoto = false; r.photoRev = (r.photoRev || 0) + 1; }, { what: 'Child' });
+  // The photo is not a record anyone needs to keep: it goes with the child
+  await require('./photos').deletePhoto(c.id);
+  await audit(p.actor, 'delete', 'children', c.id, 'Removed child record' + (c.hasPhoto ? ' and photo' : ''), c.locationId);
   return { ok: true };
 }
 
