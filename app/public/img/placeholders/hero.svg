@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Illustration: a sunny day at a child care centre with hills, trees and a kite">
+  <!-- Placeholder for img/hero.jpg (1600 x 1000). Drop a real photo named hero.jpg in app/public/img to replace it. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DDF1EC"/><stop offset=".65" stop-color="#F3FAF6"/><stop offset="1" stop-color="#FFF6DC"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFE7A3"/><stop offset="1" stop-color="#FFE7A3" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <circle cx="1270" cy="230" r="230" fill="url(#glow)"/>
+  <circle cx="1270" cy="230" r="105" fill="#F5C243"/>
+  <g fill="#FFFFFF" opacity=".95">
+    <ellipse cx="330" cy="190" rx="120" ry="42"/><ellipse cx="410" cy="165" rx="80" ry="45"/><ellipse cx="260" cy="175" rx="60" ry="32"/>
+    <ellipse cx="860" cy="120" rx="95" ry="30"/><ellipse cx="920" cy="102" rx="60" ry="32"/>
+  </g>
+  <!-- kite -->
+  <path d="M520 250 L585 330 L520 430 L455 330 Z" fill="#F08A6C"/><path d="M520 250 L520 430 M455 330 L585 330" stroke="#FFFFFF" stroke-width="5"/>
+  <path d="M520 430 C 540 520, 480 600, 560 700" fill="none" stroke="#0F766E" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round"/>
+  <!-- hills -->
+  <path d="M0 640 C 260 540, 520 560, 800 640 S 1300 700, 1600 600 L1600 1000 L0 1000 Z" fill="#9ED7C3"/>
+  <path d="M0 760 C 300 680, 640 700, 900 770 S 1380 820, 1600 740 L1600 1000 L0 1000 Z" fill="#5FB79A"/>
+  <path d="M0 880 C 400 820, 900 860, 1600 830 L1600 1000 L0 1000 Z" fill="#2F9479"/>
+  <!-- centre building -->
+  <g transform="translate(960 470)">
+    <rect x="0" y="90" width="380" height="230" rx="18" fill="#FFFDF7"/>
+    <path d="M-20 100 L190 -10 L400 100 Z" fill="#0F766E"/>
+    <rect x="160" y="200" width="70" height="120" rx="35" fill="#F5C243"/>
+    <rect x="40" y="140" width="80" height="70" rx="12" fill="#BFE6DA"/><rect x="260" y="140" width="80" height="70" rx="12" fill="#BFE6DA"/>
+    <circle cx="190" cy="60" r="22" fill="#FFFDF7"/>
+  </g>
+  <!-- trees -->
+  <g><rect x="250" y="640" width="22" height="110" rx="8" fill="#8A6A44"/><circle cx="261" cy="610" r="78" fill="#2F9479"/><circle cx="215" cy="650" r="50" fill="#3FA587"/></g>
+  <g><rect x="1440" y="610" width="20" height="100" rx="8" fill="#8A6A44"/><circle cx="1450" cy="585" r="66" fill="#3FA587"/></g>
+  <!-- flowers -->
+  <g fill="#F5C243"><circle cx="520" cy="860" r="12"/><circle cx="600" cy="890" r="10"/><circle cx="700" cy="850" r="11"/><circle cx="1180" cy="880" r="12"/></g>
+  <g fill="#F08A6C"><circle cx="560" cy="905" r="10"/><circle cx="1240" cy="900" r="11"/><circle cx="420" cy="900" r="9"/></g>
+</svg>
