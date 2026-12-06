@@ -50,6 +50,7 @@ export async function render(el, ctx) {
       values: { reason: 'Forgot to leave the room on the tablet' },
       onSubmit: async v => { await api.patch('/api/staff-attendance/' + s.id, { out: v.out, reason: v.reason, rev: s.rev }); toast('Shift corrected'); draw(); } });
   });
-  await draw();
+  // The refresh starts now, not after the first draw, so it never waits on a slow first load
   ctx.live(() => draw(true), 10000);
+  await draw();
 }
