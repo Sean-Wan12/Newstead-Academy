@@ -5,6 +5,7 @@ import { api } from '../../shared/api.js';
 import { html, set, on } from '../../shared/dom.js';
 import { fmtDate, fmtTime, childName, nowHM } from '../../shared/format.js';
 import { openForm, toast } from '../../shared/ui.js';
+import { avatar } from '../../shared/photo.js';
 
 const ST = { in: ['ok', 'Here'], out: ['info', 'Gone home'], absent: ['warn', 'Absent'], none: ['', 'Not arrived'] };
 
@@ -24,7 +25,7 @@ export async function render(el, ctx) {
       <table class="list"><thead><tr><th>Child</th><th>Room</th><th>Status</th><th>In</th><th>Out</th><th>Notes</th><th class="num">Actions</th></tr></thead><tbody>
       ${kids.map(c => { const r = att[c.id], s = (r && r.status) || 'none', [cls, txt] = ST[s];
         const stamp = (x, who) => x ? html`${fmtTime(x.time)}<br><span class="muted small">${x.person ? who + ' ' + x.person + ' · ' : ''}by ${x.by ? x.by.name : '?'}</span>` : '';
-        return html`<tr><td><b>${childName(c)}</b></td><td>${ctx.roomName(c.roomId)}</td><td><span class="pill ${cls}">${txt}</span></td>
+        return html`<tr><td><span class="name-cell">${avatar(c, 'sm')}<b>${childName(c)}</b></span></td><td>${ctx.roomName(c.roomId)}</td><td><span class="pill ${cls}">${txt}</span></td>
           <td>${r && stamp(r.checkIn, 'from')}</td><td>${r && stamp(r.checkOut, 'to')}</td>
           <td>${r && r.absent ? reasonLabel(r.absent.reason) + (r.absent.note ? ': ' + r.absent.note : '') : ''}${r && r.history && r.history.length ? html`<br><span class="muted small">${r.history.length} change(s)</span>` : ''}</td>
           <td class="num"><div class="acts">${s === 'none' ? html`<button type="button" class="btn sm" data-act="in" data-id="${c.id}">Check in</button><button type="button" class="btn sm" data-act="absent" data-id="${c.id}">Absent</button>` : ''}
@@ -66,6 +67,7 @@ export async function render(el, ctx) {
         await api.patch('/api/attendance/' + r.id, body); toast('Corrected'); draw();
       } });
   });
-  await draw();
+  // The refresh starts now, not after the first draw, so it never waits on a slow first load
   ctx.live(() => draw(true), 12000);
+  await draw();
 }
