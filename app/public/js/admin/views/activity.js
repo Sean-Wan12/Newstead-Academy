@@ -12,6 +12,7 @@ export async function render(el, ctx) {
     ${rows.map(a => html`<tr><td>${fmtStamp(a.at)}</td><td>${a.actorName || 'Unknown'}${a.via ? html`<br><span class="muted small">on a classroom tablet</span>` : ''}</td><td>${a.action.replace(/_/g, ' ')}</td><td>${a.summary}</td></tr>`)}
     </tbody></table>`);
   };
-  await draw();
+  // The refresh starts now, not after the first draw, so it never waits on a slow first load
   ctx.live(() => draw(true), 15000);
+  await draw();
 }
