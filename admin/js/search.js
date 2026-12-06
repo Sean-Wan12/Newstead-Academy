@@ -1,5 +1,6 @@
 /* ===== Search ===== */
-const QCOL = { Page: '#616161', Child: '#2A78D6', Waitlist: '#C98500', Contact: '#EB6834', Staff: '#1BAF7A', Event: '#E34948', Message: '#6250D6' };
+// Darker shades, so the white type label on each result meets WCAG AA (4.5 to 1)
+const QCOL = { Page: '#616161', Child: '#1F66B8', Waitlist: '#8A5A00', Contact: '#B54A1C', Staff: '#0F7A50', Event: '#B8302F', Message: '#6250D6' };
 /* Lower case, accents removed (Zoé finds Zoe), letters, digits and spaces only */
 const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, '');
 const tight = t => norm(t).replace(/ /g, '');
