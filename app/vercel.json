@@ -18,7 +18,7 @@
     },
     {
       "source": "/login",
-      "destination": "/login.html"
+      "destination": "/index.html"
     },
     {
       "source": "/admin",
@@ -31,6 +31,22 @@
     {
       "source": "/setup",
       "destination": "/setup.html"
+    },
+    {
+      "source": "/img/hero.jpg",
+      "destination": "/img/placeholders/hero.svg"
+    },
+    {
+      "source": "/img/gallery-1.jpg",
+      "destination": "/img/placeholders/gallery-1.svg"
+    },
+    {
+      "source": "/img/gallery-2.jpg",
+      "destination": "/img/placeholders/gallery-2.svg"
+    },
+    {
+      "source": "/img/gallery-3.jpg",
+      "destination": "/img/placeholders/gallery-3.svg"
     }
   ],
   "headers": [
