@@ -44,10 +44,41 @@ These passwords are in a public repository, so they work only locally. A hosted 
 
 Room codes: Richmond Hill `t1 t2 t3 p1 p2 p3 k2 k1`; Markham `i1 t1 p1`.
 
-## What phase 1 does
+## What the app does
+
+**Home page and sign-in** (`/`, also shown at `/login`)
+- A welcoming home page with a hero picture, the name and a short welcome, and both centres with addresses and phone numbers:
+  - Richmond Hill: 13085 Yonge St, Units 12 and 22
+  - Markham: 120 South Town Centre Blvd
+- It is the one place everyone signs in, with three tabs:
+  - **Staff:** email and password.
+  - **Classroom tablet:** a per-room login, the same idea as Lillio's classroom logins.
+  - **Parents:** marked "coming soon".
+- Signed-in people go straight to their panel. A new site with no owner goes to `/setup`. The old `/login.html` address forwards to `/login`.
+- The pictures are slots in `public/img/` (`logo.svg`, `hero.jpg`, `gallery-1.jpg` to `gallery-3.jpg`). Each shows a built-in illustration until the owner adds a real file with that name. File names, sizes and shapes are in [`public/img/README.md`](public/img/README.md).
+- Works from 390 px phones to 1440 px desktops, all served from this site (no external fonts or images).
+
+**Colours**
+- A light, friendly palette: leafy teal (`#0F766E`), sunny yellow for decoration, and soft sage-white backgrounds.
+- There are no dark bars anywhere: top bars, toasts, dialogs and the PIN pad are all light.
+- The colours are defined once as tokens at the top of `public/css/base.css`, and every other file uses the tokens.
+- Every text colour meets WCAG AA (4.5:1) on its own background, including status pills, disabled buttons and the focus ring. This was checked with a scan of every screen.
+- The older claude.ai admin site's top bar, search box, location picker and toast now use the same light style.
+
+**Child photos** (staff only; nothing parent-facing)
+- Staff can add, replace or remove a child's profile photo:
+  - supervisors and the owner, for any child at their location;
+  - educators and PIN-unlocked classroom tablets, for children in their own room(s) today.
+- On a tablet, **Take photo** opens the camera; **Choose a picture** opens the photo library.
+- The page crops the photo to a centred square and shrinks it to a 320 × 320 JPEG on a canvas before upload (usually 20–60 KB, never above 80 KB if possible). Full-size pictures never leave the device.
+- The server accepts only JPEG, PNG or WebP, checked by the file's first bytes, and at most 200 KB.
+- Photos are stored in their own collection, `childPhotos`. The child record only keeps `hasPhoto` and `photoRev`.
+- Photos are served with a private cache keyed to the photo's revision, plus `nosniff`, and only to people who may see that child.
+- Every change is in the activity log, with the person and the tablet used.
+- Removing a child, or removing the demo data, removes the photos.
+- Photos show on the teacher's child cards, the child's day, the admin children list, the child's profile and the attendance list. The initials show when there is no photo.
 
 **Sign-in and roles**
-- The sign-in page has two tabs. *Staff* signs in with email and password. *Classroom tablet* uses a per-room login, the same idea as Lillio's classroom logins.
 - On a tablet, staff tap their name and type a 4-digit PIN before recording. Every attendance change and entry records the person who made it, plus the tablet it was made on. Lillio cannot tell which teacher made an entry, so this is an improvement. The PIN unlock ends after 10 minutes without a change, or when someone taps Lock.
 - Roles:
   - Owner: everything, both locations.
@@ -159,6 +190,9 @@ All endpoints take and return JSON. "Any signed-in" still means the data is limi
 | PATCH | `/api/staff-attendance/:id` (fix a shift's times, clears the midnight flag; needs `reason`) | owner, admin |
 | POST | `/api/setup` (first-run owner account; needs the `SETUP_TOKEN` value; only while no owner exists) | public |
 | POST | `/api/setup/demo` (`action`: `load` or `remove` fake demo children and rooms) | owner |
+| GET | `/api/children/:id/photo?v=` (the image; private cache when `v` is the current `photoRev`) | anyone who may read that child: owner, admin, teacher, device |
+| PUT | `/api/children/:id/photo` (`data`: base64 JPEG, PNG or WebP, at most 200 KB) | owner, admin; teacher or PIN-unlocked device for a child in their room today |
+| DELETE | `/api/children/:id/photo` | same as PUT |
 | GET | `/api/dashboard?location=&date=` | owner, admin |
 | GET | `/api/forecast?location=&horizon=&moveAge=&leaveAge=` | owner, admin |
 | GET | `/api/audit?location=&limit=` | owner, admin |
@@ -197,7 +231,11 @@ app/
   lib/forecast-input.js  stored data -> engine input
   lib/entry-types.js     daily entry types and their fields (shared with the UI via /api/meta)
   lib/locations.js       the two locations, Richmond Hill's licensed rooms, Markham placeholders
-  public/                login.html, setup.html, admin.html, teacher.html, css/, js/shared, js/admin, js/teacher
+  public/                index.html (home page and sign-in), setup.html, admin.html, teacher.html, login.html (forwards to /login)
+  public/css/            base.css (colour tokens and shared styles), home.css, admin.css, teacher.css, login.css (setup page)
+  public/js/             login.js (home page sign-in), shared/ (incl. photo.js), admin/, teacher/
+  public/img/            logo.svg and the home page picture slots; placeholders/ holds the built-in illustrations
+  routes/photos.js       child profile photos
 ```
 
 ## Stubbed, partial or not built yet
@@ -233,7 +271,9 @@ app/
 - The forecast always applies the regulation's mixed-age allowance. It does not read each room's "mixed-age approved" flag yet.
 - Teachers' one-tap check-out does not ask who picked the child up. The person can be added through "Correct attendance".
 - **Entry form choices are our own.** Lillio's exact dropdown lists (health observations, mood terms, supply types, toilet options) were not visible in the research. See `docs/research/lillio-foundation.md`, "Not verified".
-- **Tests:** the QA agent owns `tests/` (run `tests/run.sh`). `app/dev/verify_sync.py` checks the hosted mode. Three new routes (`POST /api/setup`, `POST /api/setup/demo`, `PATCH /api/staff-attendance/:id`) still need tests to be added to `tests/app/test_route_coverage.py`.
+- **Tests:** run `tests/run.sh` (admin, app on JSON files, and app on the mock Supabase database). `tests/app/test_photos.py` and `tests/app/test_home.py` cover phase 3. `app/dev/verify_sync.py` checks the hosted mode end to end.
+- **Photos on real devices:** the crop and shrink were tested in desktop Chrome. Not yet tested on an iPad or an Android tablet, including the camera button and photos taken in portrait orientation.
+- **Image fallback on Vercel:** the rewrites in `vercel.json` depend on Vercel serving a real file before a rewrite. Check this on the first deployment: add `hero.jpg` and confirm it replaces the illustration.
 
 ## Decisions for the owner
 
@@ -294,6 +334,10 @@ Do **not** set `TRUST_PROXY` on Vercel. The app reads Vercel's own client-addres
    - Set each educator's 4-digit PIN.
    - Add one **classroom login** per room tablet. Its password is shown once.
 5. On each classroom tablet, open the site, choose **Classroom tablet**, and sign in with that room's login. Staff unlock it with their PIN.
+
+### 5. Home page pictures (optional, any time)
+
+Put the real logo and photos in `app/public/img/` with the names in `app/public/img/README.md` (`logo.svg`, `hero.jpg`, `gallery-1.jpg`, `gallery-2.jpg`, `gallery-3.jpg`), then redeploy. Until then the built-in illustrations show. Use pictures without recognisable children unless every family has agreed in writing, because the home page is public.
 
 ### Check it
 
