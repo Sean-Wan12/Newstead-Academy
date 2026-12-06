@@ -3,11 +3,18 @@
 import { html, set, esc } from './dom.js';
 
 let toastTimer = null;
+/* The toast is a popover where the browser supports it, so it shows above an open dialog (the top layer) */
 export function toast(msg, isError) {
   let t = document.getElementById('toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); document.body.appendChild(t); }
+  if (!t) {
+    t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite');
+    if (typeof t.showPopover === 'function') t.setAttribute('popover', 'manual');
+    document.body.appendChild(t);
+  }
   t.textContent = msg; t.className = 'toast show' + (isError ? ' error' : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = 'toast'; }, isError ? 6000 : 2600);
+  if (t.showPopover) { try { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch (e) { /* not supported */ } }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = 'toast' + (isError ? ' error' : ''); if (t.hidePopover) { try { t.hidePopover(); } catch (e) { /* ignore */ } } }, isError ? 6000 : 2600);
 }
 
 function dialogEl() {

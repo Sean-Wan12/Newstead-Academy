@@ -16,8 +16,8 @@ label.check { display: flex; align-items: center; gap: var(--s2); font-size: 13p
 @media (max-width: 560px) { .fgrid { grid-template-columns: 1fr; } }
 
 /* Toast */
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #303030; color: #FFF; padding: var(--s2) var(--s4); border-radius: var(--r); font-size: 13px; z-index: 70; box-shadow: 0 4px 16px rgba(0,0,0,.2); max-width: calc(100% - 32px); }
-.toast.err { background: var(--over); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #FFFFFF; color: #1E2B29; border: 1px solid #DCE3DE; border-left: 5px solid #0E7C66; padding: var(--s2) var(--s4); border-radius: var(--r); font-size: 13px; z-index: 70; box-shadow: 0 6px 20px rgba(14,124,102,.18); max-width: calc(100% - 32px); }
+.toast.err { background: #FCE8E6; color: #B3261E; border-color: #F2C4BF; border-left-color: #B3261E; }
 .toast[hidden] { display: none; }
 
 .list.compact { min-width: 0; }

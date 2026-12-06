@@ -4,6 +4,7 @@ import { api } from '../../shared/api.js';
 import { html, set, on } from '../../shared/dom.js';
 import { fmtDate, fmtAge, childName, DAY_LABELS } from '../../shared/format.js';
 import { openForm, toast, confirmBox } from '../../shared/ui.js';
+import { avatar, photoBlock, bindPhotoBlock } from '../../shared/photo.js';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const STATUS = [['active', 'Active'], ['upcoming', 'Upcoming'], ['withdrawn', 'Withdrawn']];
@@ -37,7 +38,7 @@ export async function render(el, ctx) {
         <label class="inline">Status <select id="status">${STATUS.concat([['all', 'All']]).map(([v, l]) => html`<option value="${v}"${v === status ? html` selected` : ''}>${l}</option>`)}</select></label>
         <span class="muted">${rows.length} shown</span></div>
       <table class="list"><thead><tr><th>Name</th><th>Age</th><th>Born</th><th>Room today</th><th>Days</th><th>Status</th><th>Allergies</th></tr></thead>
-      <tbody>${rows.map(c => html`<tr class="click" data-child="${c.id}" tabindex="0"><td><b>${childName(c)}</b></td><td>${fmtAge(c.ageMonths)}</td><td>${fmtDate(c.dateOfBirth)}</td>
+      <tbody>${rows.map(c => html`<tr class="click" data-child="${c.id}" tabindex="0"><td><span class="name-cell">${avatar(c, 'sm')}<b>${childName(c)}</b></span></td><td>${fmtAge(c.ageMonths)}</td><td>${fmtDate(c.dateOfBirth)}</td>
         <td>${c.roomId ? ctx.roomName(c.roomId) : html`<span class="muted">${c.nextEnrollment ? 'Starts ' + fmtDate(c.nextEnrollment.startDate) + ' in ' + ctx.roomName(c.nextEnrollment.roomId) : 'None'}</span>`}${c.enrollment && c.enrollment.endDate ? html`<br><span class="muted small">until ${fmtDate(c.enrollment.endDate)}</span>` : ''}</td>
         <td>${c.enrollment ? daysText(c.enrollment.days) : ''}</td><td><span class="pill ${c.status === 'active' ? 'ok' : c.status === 'upcoming' ? 'info' : ''}">${c.status}</span></td><td>${c.allergies ? html`<span class="pill bad">${c.allergies}</span>` : ''}</td></tr>`)}</tbody></table>
       ${rows.length ? '' : html`<p class="empty">No children match.</p>`}`);
@@ -58,8 +59,9 @@ export async function render(el, ctx) {
   on(el, 'click', '[data-add]', addChild);
   on(el, 'click', '[data-child]', (e, tr) => openChild(tr.dataset.child, ctx, draw));
   on(el, 'keydown', '[data-child]', (e, tr) => { if (e.key === 'Enter') openChild(tr.dataset.child, ctx, draw); });
-  await draw();
+  // The refresh starts now, not after the first draw, so it never waits on a slow first load
   ctx.live(() => draw(true), 15000);
+  await draw();
 }
 
 /* The child's page in a dialog: profile, placements, contacts */
@@ -69,6 +71,7 @@ async function openChild(id, ctx, refreshList) {
   if (!d) { d = document.createElement('dialog'); d.id = 'modal'; d.setAttribute('aria-labelledby', 'modal-title'); document.body.appendChild(d); }
   const again = () => openChild(id, ctx, refreshList).then(refreshList);
   set(d, html`<div class="modal-form wide-modal"><header><h2 id="modal-title">${childName(c)}</h2><button type="button" class="icon-btn" data-close aria-label="Close">&times;</button></header>
+    ${photoBlock(c, true)}
     <p class="muted">${fmtAge(c.ageMonths)} · born ${fmtDate(c.dateOfBirth)} · ${c.status}${c.roomId ? ' · in ' + ctx.roomName(c.roomId) + ' today' : ''}</p>
     ${c.allergies ? html`<p><span class="pill bad">Allergies: ${c.allergies}</span></p>` : ''}
     <div class="row"><button type="button" class="btn" data-edit>Edit profile</button><button type="button" class="btn" data-move>Place in a room / move</button>
@@ -86,6 +89,7 @@ async function openChild(id, ctx, refreshList) {
     ${c.medicalNotes ? html`<h3>Medical notes</h3><p>${c.medicalNotes}</p>` : ''}${c.notes ? html`<h3>Notes</h3><p>${c.notes}</p>` : ''}
     <footer><span class="spacer"></span><button type="button" class="btn primary" data-close>Done</button></footer></div>`);
   d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
+  bindPhotoBlock(d, c, { done: () => again(), save: b64 => api.put('/api/children/' + c.id + '/photo', { data: b64 }), remove: () => api.del('/api/children/' + c.id + '/photo') });
   d.querySelector('[data-edit]').onclick = () => openForm({ title: 'Edit ' + childName(c), fields: PROFILE, values: c, actions: [{ label: 'Back', onClick: () => { again(); return false; } }],
     onSubmit: async v => { await api.patch('/api/children/' + c.id, Object.assign({}, v, { rev: c.rev || 0 })); toast('Saved'); again(); return false; } });
   d.querySelector('[data-move]').onclick = () => openForm({ title: 'Place ' + childName(c) + ' in a room', intro: 'If the child has an open placement, it ends the day before the new start date.',

@@ -97,6 +97,9 @@ def test_7_REGRESSION_removing_demo_data_never_touches_real_records(h):
     own = o.post('/api/contacts', {'childIds': [real['id']], 'firstName': 'Own', 'lastName': 'Parent'}).json
     assert o.post('/api/attendance/check-in', {'childIds': [real['id'], demo_kid]}).json['ok']
     e = o.post('/api/entries', {'childIds': [real['id']], 'type': 'note', 'data': {'kind': 'general', 'text': 'real note'}}).json[0]
+    jpeg = __import__('base64').b64encode(b'\xff\xd8\xff\xe0' + b'\x00' * 600 + b'\xff\xd9').decode()
+    for cid in (demo_kid, real['id']):      # phase 3: demo children's photos go with them, real ones stay
+        assert o.put('/api/children/%s/photo' % cid, {'data': jpeg}).status == 200
     before_rooms = len(h.rows('rooms'))
     r = o.post('/api/setup/demo', {'action': 'remove'})
     assert r.status == 200
@@ -105,6 +108,7 @@ def test_7_REGRESSION_removing_demo_data_never_touches_real_records(h):
     assert [x for x in h.rows('contacts') if x['id'] == shared['id']][0]['data']['childIds'] == [real['id']]
     assert not [x for x in h.rows('children') if x['data'].get('demo')]
     assert demo_kid not in ids and '2026-11-23_' + demo_kid not in ids
+    assert [x['id'] for x in h.rows('childPhotos')] == [real['id']]
     assert len(h.rows('rooms')) == before_rooms and [u for u in h.rows('users')]
     # real children now present: demo data cannot be loaded on top of them
     assert o.post('/api/setup/demo', {'action': 'load'}).status == 409

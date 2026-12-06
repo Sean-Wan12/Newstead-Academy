@@ -3,12 +3,112 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Newstead Academy</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <title>Newstead Academy · Child care in Richmond Hill and Markham</title>
+  <meta name="description" content="Newstead Academy: licensed child care in Richmond Hill and Markham, Ontario. Staff and classroom sign-in.">
+  <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/base.css">
-  <script type="module" src="/js/index.js"></script>
+  <link rel="stylesheet" href="/css/home.css">
+  <script type="module" src="/js/login.js"></script>
 </head>
-<body>
-  <main class="center"><p>Loading…</p><noscript>This app needs JavaScript.</noscript></main>
+<!-- The home page is also the sign-in page: / and /login both show it. Signed-in people are sent
+     straight to their panel. Images come from /img (see public/img/README.md for the file names). -->
+<body class="home">
+  <a href="#signin" class="skip">Skip to sign in</a>
+  <header class="h-top">
+    <a class="brand-mark" href="/"><img src="/img/logo.svg" alt="" width="40" height="40"><span>Newstead Academy</span></a>
+    <nav class="h-nav" aria-label="On this page">
+      <a href="#centres">Our centres</a>
+      <a class="btn primary sm" href="#signin">Sign in</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="welcome">
+      <div class="hero-text">
+        <p class="eyebrow">Licensed child care in Richmond Hill and Markham</p>
+        <h1 id="welcome">Welcome to Newstead Academy</h1>
+        <p class="lead">A warm, play-based place where children learn, explore and grow, with educators who know every child by name.</p>
+        <ul class="loc-chips" aria-label="Our locations">
+          <li><a href="#centre-rh">Richmond Hill</a></li>
+          <li><a href="#centre-mk">Markham</a></li>
+        </ul>
+      </div>
+
+      <figure class="hero-img">
+        <img src="/img/hero.jpg" alt="A bright day at Newstead Academy" width="1600" height="1000" fetchpriority="high">
+      </figure>
+
+      <section id="signin" class="signin-card" aria-labelledby="signin-title" tabindex="-1">
+        <h2 id="signin-title">Sign in</h2>
+        <div class="tabs" role="tablist" aria-label="How are you signing in?">
+          <button type="button" role="tab" id="tab-staff" aria-controls="staffForm" aria-selected="true">Staff</button>
+          <button type="button" role="tab" id="tab-device" aria-controls="deviceForm" aria-selected="false" tabindex="-1">Classroom tablet</button>
+          <button type="button" role="tab" id="tab-parent" aria-controls="parentPanel" aria-selected="false" tabindex="-1">Parents <span class="soon">soon</span></button>
+        </div>
+
+        <form id="staffForm" role="tabpanel" aria-labelledby="tab-staff" novalidate>
+          <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required maxlength="254"></div>
+          <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"></div>
+          <button type="submit" class="btn primary block">Sign in</button>
+          <p class="hint">For educators, supervisors and the owner. Forgot your password? Ask your supervisor for a temporary one.</p>
+        </form>
+
+        <form id="deviceForm" role="tabpanel" aria-labelledby="tab-device" hidden novalidate>
+          <p class="hint">For the shared tablet in a classroom. Your supervisor sets up the classroom login; staff then unlock it with their own 4-digit PIN.</p>
+          <div class="field"><label for="username">Classroom login</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="40"></div>
+          <div class="field"><label for="devpass">Password</label><input id="devpass" name="password" type="password" autocomplete="current-password" required maxlength="200"></div>
+          <button type="submit" class="btn primary block">Sign in this tablet</button>
+        </form>
+
+        <div id="parentPanel" role="tabpanel" aria-labelledby="tab-parent" class="parent-panel" hidden tabindex="0">
+          <p class="soon-badge">Coming soon</p>
+          <p>The Newstead parent app is on its way: daily reports, photos and messages from your child's room.</p>
+          <p class="hint">Until then, please call or visit your centre. Phone numbers are below.</p>
+        </div>
+
+        <form id="changeForm" hidden novalidate>
+          <h2>Choose a new password</h2>
+          <p class="hint">You signed in with a temporary password. Choose your own to continue (at least 10 characters).</p>
+          <div class="field"><label for="cur">Temporary or current password</label><input id="cur" name="currentPassword" type="password" autocomplete="current-password" required></div>
+          <div class="field"><label for="np">New password</label><input id="np" name="newPassword" type="password" autocomplete="new-password" required minlength="10" maxlength="200"></div>
+          <div class="field"><label for="np2">New password again</label><input id="np2" name="confirm" type="password" autocomplete="new-password" required minlength="10" maxlength="200"></div>
+          <button type="submit" class="btn primary block">Save and continue</button>
+          <button type="button" class="btn link" id="cancelChange">Sign out</button>
+        </form>
+
+        <p id="setupNote" class="hint" hidden>This site has not been set up yet. <a href="/setup">Set it up</a> with the setup code.</p>
+        <p id="msg" class="form-error" role="alert" hidden></p>
+      </section>
+    </section>
+
+    <section id="centres" class="centres" aria-labelledby="centres-title">
+      <h2 id="centres-title">Our centres</h2>
+      <div class="centre-grid">
+        <article id="centre-rh" class="centre-card">
+          <h3>Richmond Hill</h3>
+          <p class="addr">13085 Yonge St, Units 12 and 22<br>Richmond Hill, ON L4E 3S8</p>
+          <p><a href="tel:+12892348886">(289) 234-8886</a></p>
+          <p class="muted small">Toddler, preschool and kindergarten rooms</p>
+        </article>
+        <article id="centre-mk" class="centre-card">
+          <h3>Markham</h3>
+          <p class="addr">120 South Town Centre Blvd<br>Markham, ON L6G 1C3</p>
+          <p><a href="tel:+14168269772">(416) 826-9772</a></p>
+          <p class="muted small">Infant, toddler and preschool rooms</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="gallery" aria-label="Life at Newstead">
+      <figure><img src="/img/gallery-1.jpg" alt="Play and discovery" width="1200" height="900" loading="lazy"><figcaption>Play and discovery</figcaption></figure>
+      <figure><img src="/img/gallery-2.jpg" alt="Time outdoors" width="1200" height="900" loading="lazy"><figcaption>Time outdoors</figcaption></figure>
+      <figure><img src="/img/gallery-3.jpg" alt="Stories and art" width="1200" height="900" loading="lazy"><figcaption>Stories and art</figcaption></figure>
+    </section>
+  </main>
+
+  <footer class="h-foot">
+    <p>Newstead Academy · Richmond Hill and Markham, Ontario</p>
+    <p><a href="#signin">Staff sign in</a></p>
+  </footer>
 </body>
 </html>

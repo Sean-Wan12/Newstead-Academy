@@ -49,6 +49,7 @@ export async function render(el, ctx) {
       { k: 'type', label: 'Type', type: 'select', options: Object.entries(types).map(([k, t]) => [k, t.label]) }], values: { date: f.to, childId: f.child },
     onSubmit: v => { setTimeout(() => openEntryForm({ metaTypes: types, type: v.type, title: types[v.type].label + ' for ' + childName(children.find(c => c.id === v.childId)) + ', ' + fmtDate(v.date), now: '12:00',
       save: async ({ time, data }) => { await api.post('/api/entries', { childIds: [v.childId], type: v.type, date: v.date, time: time || undefined, data }); toast('Entry added'); draw(); } }), 0); } }));
-  await draw();
+  // The refresh starts now, not after the first draw, so it never waits on a slow first load
   ctx.live(() => draw(true), 12000);
+  await draw();
 }

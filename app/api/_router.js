@@ -16,7 +16,7 @@ const ROUTES = [].concat(
   require('../routes/users').routes, require('../routes/devices').routes, require('../routes/attendance').routes,
   require('../routes/staff-attendance').routes, require('../routes/entries').routes, require('../routes/timeline').routes,
   require('../routes/dashboard').routes, require('../routes/forecast').routes, require('../routes/audit').routes,
-  require('../routes/setup').routes
+  require('../routes/setup').routes, require('../routes/photos').routes
 ).map(r => Object.assign({}, r, { re: new RegExp('^' + r.path.replace(/:(\w+)/g, '(?<$1>[A-Za-z0-9_-]{1,64})') + '/?$') }));
 
 const ACTING_IDLE = 10 * 60e3;   // a PIN unlock on a tablet lasts 10 minutes after the last change made
@@ -60,7 +60,7 @@ async function handleApi(req, res) {
     if (!route) throw new HttpError(pathMatches.length ? 405 : 404, pathMatches.length ? 'Method not allowed' : 'No such API endpoint');
     if (!originOk(req)) throw new HttpError(403, 'Cross-site request refused');
 
-    const body = await readJsonBody(req);
+    const body = await readJsonBody(req, route.maxBody);
     const session = await loadSession(req);
     const p = await buildPrincipal(session, req.method);
     if (session && !p) await destroySession(req, res, session);

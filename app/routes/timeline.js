@@ -31,7 +31,7 @@ async function timeline({ p, params, query }) {
   }
   const order = { absent: 0, check_in: 1, entry: 2, sleep_check: 3, nap_end: 4, check_out: 9 };
   events.sort((a, b) => a.time.localeCompare(b.time) || order[a.kind] - order[b.kind]);
-  return { child: { id: child.id, name: displayName(child), allergies: child.allergies || '', dateOfBirth: child.dateOfBirth }, date, roomId: en ? en.roomId : null, status: att ? att.status : null, events };
+  return { child: { id: child.id, name: displayName(child), allergies: child.allergies || '', dateOfBirth: child.dateOfBirth, hasPhoto: !!child.hasPhoto, photoRev: child.photoRev || 0 }, date, roomId: en ? en.roomId : null, status: att ? att.status : null, events };
 }
 
 module.exports = { routes: [{ method: 'GET', path: '/api/children/:id/timeline', roles: STAFF, handler: timeline }] };

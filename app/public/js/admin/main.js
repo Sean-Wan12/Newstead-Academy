@@ -4,6 +4,7 @@
 import { api, meta, logout } from '../shared/api.js';
 import { html, set, $, $$ } from '../shared/dom.js';
 import { toast } from '../shared/ui.js';
+import '../shared/photo.js';   // loaded with the shell, so sections that show photos open without an extra round trip
 
 const VIEWS = {
   dashboard: () => import('./views/dashboard.js'), children: () => import('./views/children.js'),

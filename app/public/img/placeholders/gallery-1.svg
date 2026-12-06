@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Illustration: stacked wooden letter blocks">
+  <!-- Placeholder for img/gallery-1.jpg (1200 x 900). Replace by adding gallery-1.jpg to app/public/img. -->
+  <rect width="1200" height="900" fill="#FFF4D1"/>
+  <circle cx="980" cy="180" r="140" fill="#FBE29A"/>
+  <rect x="0" y="700" width="1200" height="200" fill="#E9DDBF"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-weight="800" text-anchor="middle">
+    <g transform="translate(330 470)"><rect width="230" height="230" rx="26" fill="#0F766E"/><text x="115" y="160" font-size="150" fill="#FFFFFF">A</text></g>
+    <g transform="translate(600 470)"><rect width="230" height="230" rx="26" fill="#F08A6C"/><text x="115" y="160" font-size="150" fill="#FFFFFF">B</text></g>
+    <g transform="translate(465 240) rotate(-6 115 115)"><rect width="230" height="230" rx="26" fill="#F5C243"/><text x="115" y="160" font-size="150" fill="#5A4100">C</text></g>
+  </g>
+  <circle cx="190" cy="660" r="40" fill="#5FB79A"/><circle cx="1010" cy="650" r="50" fill="#9ED7C3"/>
+</svg>

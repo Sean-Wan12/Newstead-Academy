@@ -1,8 +1,8 @@
 /* Location picker, setup checklist and classroom check-in */
-.locpick select { height: 32px; max-width: 320px; padding: 0 28px 0 10px; border-radius: 8px; border: 1px solid #4A4A4A; background: #303030; color: #FFFFFF; font: 600 13px/1 var(--body); cursor: pointer; }
-.locpick select:hover { border-color: #8A8A8A; }
+.locpick select { height: 32px; max-width: 320px; padding: 0 28px 0 10px; border-radius: 8px; border: 1px solid #7F8D88; background: #F2F7F4; color: #1E2B29; font: 600 13px/1 var(--body); cursor: pointer; }
+.locpick select:hover { border-color: #0E7C66; }
 .locpick select:disabled { opacity: 1; cursor: default; border-color: transparent; background: transparent; padding-right: 10px; appearance: none; -webkit-appearance: none; }
-.locpick select:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 1px; }
+.locpick select:focus-visible { outline: 2px solid #0E7C66; outline-offset: 1px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 520px) { .locpick select { max-width: 150px; } }
 

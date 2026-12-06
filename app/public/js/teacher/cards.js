@@ -1,7 +1,8 @@
 /* The room's children as large cards: selection checkbox, name (opens the day timeline),
    age, allergy flag, status with time, sleep in progress, and one-tap attendance buttons. */
 import { html } from '../shared/dom.js';
-import { fmtTime, fmtAge, childName, initials, todayKey } from '../shared/format.js';
+import { fmtTime, fmtAge, childName, todayKey } from '../shared/format.js';
+import { avatar } from '../shared/photo.js';
 import { S, statusOf, openNap } from './state.js';
 
 const STATUS_TEXT = { expected: 'Not arrived', in: 'Here', out: 'Gone home', absent: 'Absent' };
@@ -42,7 +43,7 @@ export function cardsHtml() {
     return html`<article class="card ${s}${sel ? ' selected' : ''}" data-card="${c.id}">
       <label class="pick"><input type="checkbox" data-select="${c.id}"${sel ? html` checked` : ''}><span class="sr-only">Select ${n}</span></label>
       <button type="button" class="card-main" data-open="${c.id}" aria-label="Open ${n}'s day">
-        <span class="avatar" aria-hidden="true">${initials(n)}</span>
+        ${avatar(c, '', n)}
         <span class="card-text"><b class="name">${n}</b><span class="muted small">${fmtAge(c.ageMonths)}${counts ? ' · ' + counts + ' entr' + (counts === 1 ? 'y' : 'ies') + ' today' : ''}</span></span>
       </button>
       <div class="tags">

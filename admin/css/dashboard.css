@@ -14,4 +14,4 @@
 .counters b { font-size: 18px; font-weight: 650; }
 .counters span { font-size: 12px; color: var(--muted); }
 .navbadge { background: #FFB800; color: #1A1A1A; border-radius: 10px; font-size: 11px; font-weight: 650; padding: 0 6px; min-width: 18px; text-align: center; line-height: 18px; }
-.savenote { font-size: 12px; color: #B5B5B5; white-space: nowrap; }
+.savenote { font-size: 12px; color: #5C6663; white-space: nowrap; }   /* on the light top bar */

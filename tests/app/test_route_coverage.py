@@ -27,6 +27,8 @@ COVERED = {
     'GET /api/rooms/:id/status': 'test_api_records (ratio)', 'GET /api/forecast': 'test_api_records', 'GET /api/audit': 'test_api_permissions',
     'POST /api/setup': 'test_hosted (first-run setup, token, race)', 'POST /api/setup/demo': 'test_api_permissions (denied), test_hosted (load and remove)',
     'PATCH /api/staff-attendance/:id': 'test_api_permissions (denied, correction with history and stale check)',
+    'GET /api/children/:id/photo': 'test_api_permissions (read), test_photos', 'PUT /api/children/:id/photo': 'test_api_permissions (denied), test_photos',
+    'DELETE /api/children/:id/photo': 'test_api_permissions (denied), test_photos',
 }
 
 
@@ -34,6 +36,6 @@ def test_every_route_has_tests(tmp_path):
     out = subprocess.run(['node', '-e', "console.log(JSON.stringify(require(process.argv[1]).routeTable()))", str(APP / 'api' / '_router.js')],
                          capture_output=True, text=True, check=True, env=dict(os.environ, DATA_DIR=str(tmp_path)))
     routes = {r['method'] + ' ' + r['path'] for r in json.loads(out.stdout)}
-    assert len(routes) == 66
+    assert len(routes) == 69
     assert routes - set(COVERED) == set(), 'routes without tests'
     assert set(COVERED) - routes == set(), 'tests for routes that no longer exist'

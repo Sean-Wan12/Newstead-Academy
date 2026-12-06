@@ -15,9 +15,14 @@ const { purgeThrottle } = require('./lib/rate-limit');
 const { sessionSecret } = require('./lib/secret');
 
 const PUBLIC = path.join(__dirname, 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 // Clean page URLs
-const PAGES = { '/': '/index.html', '/login': '/login.html', '/admin': '/admin.html', '/teacher': '/teacher.html', '/setup': '/setup.html' };
+// Clean page URLs. The home page is also the sign-in page, so /login shows it too.
+const PAGES = { '/': '/index.html', '/login': '/index.html', '/admin': '/admin.html', '/teacher': '/teacher.html', '/setup': '/setup.html' };
+// Image slots on the home page: until the owner adds the real file, its placeholder is served at the same address
+// (vercel.json does the same with rewrites, which only apply when the file does not exist)
+const IMAGE_SLOTS = { '/img/hero.jpg': '/img/placeholders/hero.svg', '/img/gallery-1.jpg': '/img/placeholders/gallery-1.svg',
+  '/img/gallery-2.jpg': '/img/placeholders/gallery-2.svg', '/img/gallery-3.jpg': '/img/placeholders/gallery-3.svg' };
 
 function serveStatic(req, res) {
   setSecurityHeaders(res);
@@ -28,6 +33,7 @@ function serveStatic(req, res) {
   const file = path.normalize(path.join(PUBLIC, p));
   if (!file.startsWith(PUBLIC + path.sep) || p.includes('\0')) { res.writeHead(403); return res.end('Forbidden'); }
   fs.stat(file, (err, st) => {
+    if ((err || !st.isFile()) && IMAGE_SLOTS[p]) { req.url = IMAGE_SLOTS[p]; return serveStatic(req, res); }
     if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Not found'); }
     const type = TYPES[path.extname(file)] || 'application/octet-stream';
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Cache-Control': type.startsWith('text/html') ? 'no-store' : 'no-cache' });

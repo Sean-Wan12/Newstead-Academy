@@ -96,7 +96,7 @@ async function demo({ p, body }) {
       await store.delete(coll, r.id); removed++;
     }
   }
-  for (const id of demoIds) { await store.delete('children', id); removed++; }
+  for (const id of demoIds) { await store.delete('childPhotos', id); await store.delete('children', id); removed++; }   // with their photos
   await audit(p.actor, 'demo_removed', 'children', null, 'Removed ' + demoIds.size + ' fake demo children and ' + (removed - demoIds.size) + ' related records', null);
   return { ok: true, children: demoIds.size };
 }

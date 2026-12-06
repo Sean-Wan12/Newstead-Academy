@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Illustration: picture books and crayons">
+  <!-- Placeholder for img/gallery-3.jpg (1200 x 900). Replace by adding gallery-3.jpg to app/public/img. -->
+  <rect width="1200" height="900" fill="#F0F8F5"/>
+  <circle cx="1020" cy="160" r="120" fill="#FFF4D1"/>
+  <rect x="0" y="690" width="1200" height="210" fill="#DCE9E3"/>
+  <!-- books -->
+  <g transform="translate(260 420)">
+    <rect x="0" y="180" width="420" height="90" rx="14" fill="#0F766E"/><rect x="20" y="198" width="380" height="16" rx="8" fill="#E2F2EE"/>
+    <rect x="30" y="95" width="370" height="85" rx="14" fill="#F08A6C"/><rect x="50" y="112" width="330" height="14" rx="7" fill="#FFE1D6"/>
+    <rect x="10" y="10" width="390" height="85" rx="14" fill="#F5C243"/><rect x="30" y="28" width="350" height="14" rx="7" fill="#FFF4D1"/>
+  </g>
+  <!-- crayons -->
+  <g transform="translate(760 540) rotate(-18)">
+    <rect width="240" height="40" rx="12" fill="#5FB79A"/><path d="M240 0 L290 20 L240 40 Z" fill="#2F9479"/>
+    <rect y="60" width="220" height="40" rx="12" fill="#F08A6C"/><path d="M220 60 L270 80 L220 100 Z" fill="#C4614A"/>
+    <rect y="120" width="200" height="40" rx="12" fill="#6AA6D8"/><path d="M200 120 L250 140 L200 160 Z" fill="#3F7EB5"/>
+  </g>
+  <g fill="none" stroke="#F5C243" stroke-width="12" stroke-linecap="round"><path d="M120 250 q 60 -60 120 0 t 120 0"/></g>
+</svg>

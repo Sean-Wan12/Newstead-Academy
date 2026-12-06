@@ -6,6 +6,7 @@ import { html, set } from '../shared/dom.js';
 import { fmtTime, entrySummary, childName } from '../shared/format.js';
 import { openEntryForm } from '../shared/entry-form.js';
 import { openForm, toast, confirmBox } from '../shared/ui.js';
+import { photoBlock, bindPhotoBlock } from '../shared/photo.js';
 import { S } from './state.js';
 
 const KIND_LABEL = { check_in: 'Checked in', check_out: 'Checked out', absent: 'Absent', sleep_check: 'Sleep check', nap_end: 'Woke up' };
@@ -34,6 +35,7 @@ export async function openTimeline(childId, withPin, reload) {
     const pickups = (profile.contacts || []).filter(c => c.authorizedPickup);
     const att = S.att[childId];
     set(d, html`<div class="modal-form timeline"><header><h2 id="modal-title">${t.child.name}'s day</h2><button type="button" class="icon-btn" data-close aria-label="Close">&times;</button></header>
+      ${photoBlock(profile, true, t.child.name)}
       ${profile.allergies ? html`<p class="pill bad">Allergies: ${profile.allergies}</p>` : ''}
       ${profile.medicalNotes ? html`<p class="small"><b>Medical:</b> ${profile.medicalNotes}</p>` : ''}
       ${profile.dietaryNotes ? html`<p class="small"><b>Diet:</b> ${profile.dietaryNotes}</p>` : ''}
@@ -45,6 +47,10 @@ export async function openTimeline(childId, withPin, reload) {
     d.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => delEntry(b.dataset.del); });
     d.querySelectorAll('[data-check]').forEach(b => { b.onclick = () => withPin(() => api.post('/api/entries/' + b.dataset.check + '/sleep-check', {})).then(() => { toast('Sleep check recorded'); after(); }).catch(e => toast(e.message, true)); });
     const fix = d.querySelector('[data-fix]'); if (fix) fix.onclick = () => correct(att);
+    // Staff in the child's room (or a supervisor) can add, change or remove the photo; a tablet asks for a PIN
+    bindPhotoBlock(d, profile, { name: t.child.name, done: () => after(),
+      save: b64 => withPin(() => api.put('/api/children/' + childId + '/photo', { data: b64 })),
+      remove: () => withPin(() => api.del('/api/children/' + childId + '/photo')) });
     if (!d.open) d.showModal();
   };
   const after = async () => { await reload(); await draw(); };
