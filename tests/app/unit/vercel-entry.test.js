@@ -97,7 +97,9 @@ test('vercel.json and .vercelignore', () => {
   assert.deepEqual(v.regions, ['yul1']);
   const rw = Object.fromEntries(v.rewrites.map(r => [r.source, r.destination]));
   assert.equal(rw['/api/:path*'], '/api/index?__path=:path*');
-  for (const p of ['login', 'admin', 'teacher', 'setup']) assert.equal(rw['/' + p], '/' + p + '.html');
+  for (const p of ['admin', 'teacher', 'setup']) assert.equal(rw['/' + p], '/' + p + '.html');
+  assert.equal(rw['/login'], '/index.html');   // the home page is also the sign-in page (phase 3)
+  for (const slot of ['hero', 'gallery-1', 'gallery-2', 'gallery-3']) assert.equal(rw['/img/' + slot + '.jpg'], '/img/placeholders/' + slot + '.svg');
   const all = Object.fromEntries(v.headers.find(h => h.source === '/(.*)').headers.map(h => [h.key, h.value]));
   assert.match(all['Strict-Transport-Security'], /max-age=\d{7,}/);
   assert.equal(all['X-Frame-Options'], 'DENY'); assert.equal(all['X-Content-Type-Options'], 'nosniff');
