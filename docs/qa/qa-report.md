@@ -584,3 +584,84 @@ Commands:
 | `tests/run.sh` | Everything: admin, app, app on Supabase |
 
 Every mock database, server and temporary folder a test starts is stopped and removed.
+
+---
+
+# Phase 4: photos, home page and light colours
+
+Date: 6 December 2026. Scope: the builder's third round, on branch `deploy/vercel-supabase`:
+- child profile photos (`routes/photos.js`, `public/js/shared/photo.js`)
+- the new home and sign-in page (`index.html`, `home.css`, the image slots in `public/img/`)
+- the light teal and yellow palette in `app/public/css/*` and the lightened bars in `admin/css/*`
+
+All data is fake.
+
+## Findings
+
+| # | Severity | Finding | Status | Regression test |
+|---|---|---|---|---|
+| P1 | Low | **Photo upload checked only the first bytes.** A JPEG header followed by a web page, a PNG signature followed by script, a WebP with a wrong size, or a cut-off file was stored and served as an image. It never ran as a page (served as `image/*` with nosniff, a strict CSP and same-origin CORP), but it was junk kept in children's records. | **Fixed:** `complete()` in `routes/photos.js` now also needs a JPEG end marker, PNG `IHDR`…`IEND` and a matching WebP RIFF size. The app's own browser upload (canvas re-encode) always passes. The builder's test fixtures were made into whole files. | `test_REGRESSION_files_that_only_start_like_an_image_are_refused` (8 cases) |
+| P2 | Medium (accessibility) | **Admin search result labels failed WCAG AA.** The white type labels were on blue 4.42, gold 3.07, orange 3.20, green 2.82 and red 3.95 to 1. This predates phase 3 but was in scope of the colour review. | **Fixed:** darker shades in `admin/js/search.js` (all 5.3 to 6.2 to 1). | `test_REGRESSION_toasts_search_and_forms_meet_aa_contrast` (`tests/e2e/test_contrast.py`) |
+| P3 | Low | The gallery pictures' `alt` text repeats their visible caption, so screen readers read it twice. | Not fixed: content choice. | Set `alt` to describe the real photos when they are added (`public/img/README.md` says where). |
+
+## Checked and found correct
+
+- **Photo permissions:**
+  - Educators cannot change or remove another room's or location's photo.
+  - A tablet without a PIN gets `pin_required`.
+  - The other location's supervisor gets 403 when reading or writing.
+  - Signed out gets 401; an unknown child gets 404.
+- **Photo input and serving:**
+  - SVG, GIF, PDF and HTML disguised with an image prefix are refused (415 or 400).
+  - Junk base64 is refused (400).
+  - Over 200 KB gives 413.
+  - Whitespace padding never adds to what is stored.
+  - The 400 KB body limit applies to the photo route only; other routes keep 100 KB.
+  - Photos are served with `image/*`, nosniff, CORP same-origin and the CSP. They are `private, no-store`, except a matching `?v=` gets `private, max-age=86400`.
+- **Photo lifecycle:**
+  - Removing a child or the demo data removes their photo.
+  - Every change is in the activity log.
+  - The profile's `rev` is untouched, so an open form is not made stale.
+  - Everything was also run on the mock Supabase (`tests/run.sh app-supabase`).
+- **Home page:**
+  - `next=` never leaves the site: `//evil`, `https://evil`, `/admin@evil`, `/\evil`, `javascript:`, encoded `..` all go to the person's own panel.
+  - Educators and tablets are never sent to `/admin`.
+  - No CSP violations on `/`, `/login`, `/login.html` (which goes to `/login`), `/setup` or `/index.html`.
+  - Tablet sign-in works.
+  - Signed-in people go straight to their panel.
+  - Images have `alt` text (the logo's is empty, being decorative).
+  - Keyboard focus is visible at 390 and 1440 px.
+  - The builder's tests cover 390, 820 and 1440 px.
+- **Image slots:** the placeholder is served until the real file exists, on the local server. On Vercel, `rewrites` apply only after the filesystem check, so a real `hero.jpg` takes precedence (read in the config; confirm after deploying).
+- **Colours:**
+  - WCAG AA passes for every visible text on every admin site route (1280 and 390 px, both locations), forms with errors, toasts and search.
+  - It passes in the app on the home page (every tab, sign-in error), every admin section, the child dialog and edit form, toasts, the teacher panel, the PIN pad and setup.
+  - The hero text on its gradient is at least 7 to 1 against every colour stop.
+  - The focus ring is teal `#0F766E` (5.1 to 5.5 to 1 against white and the page).
+  - Disabled controls use `#56625E` on `#EDF1EE` (readable, though WCAG exempts them).
+  - No near-black backgrounds remain in either site.
+- **Real names:** no real child's name appears in the 55 changed or new files (checked against every name in the Lillio export, without printing any). The one match, "child", is an ordinary word.
+
+## Tests added
+
+| File | Tests |
+|---|---|
+| `tests/app/test_photo_attacks.py` | 16 |
+| `tests/app/test_home_security.py` | 12 |
+| `tests/app/test_contrast.py` | 4 |
+| `tests/e2e/test_contrast.py` | 3 |
+
+The contrast tests share one scanner, `tests/shared/contrast.js`.
+
+## Results
+
+`tests/run.sh` was run twice in a row, to catch flaky tests (issue #17). Both runs gave the same result, with no failures and no flaky tests:
+
+| Part | Pass |
+|---|---|
+| Admin unit tests | 43 |
+| Admin end-to-end tests | 57 |
+| App unit tests | 16 |
+| App on JSON files | 208 |
+| App on the mock Supabase (plus 1 skip: the crash test for JSON files only) | 207 |
+| **Total** | **531** |
