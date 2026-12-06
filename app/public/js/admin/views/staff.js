@@ -77,6 +77,7 @@ export async function render(el, ctx) {
   on(el, 'click', '[data-add-device]', () => deviceForm(null));
   on(el, 'click', '[data-device]', (e, tr) => deviceForm(devices.find(x => x.id === tr.dataset.device)));
   on(el, 'keydown', '[data-user],[data-device]', (e, tr) => { if (e.key === 'Enter') tr.click(); });
-  await draw();
+  // The refresh starts now, not after the first draw, so it never waits on a slow first load
   ctx.live(() => draw(true), 15000);
+  await draw();
 }
