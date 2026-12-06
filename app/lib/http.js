@@ -27,16 +27,18 @@ function sendJson(res, status, body, extraHeaders) {
 }
 
 const MAX_BODY = 100 * 1024;
-function readJsonBody(req) {
+/* maxBody: a route can allow more (photo uploads); everything else keeps 100 KB */
+function readJsonBody(req, maxBody) {
+  const MAX = maxBody || MAX_BODY;
   return new Promise((resolve, reject) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return resolve({});
-    if (req._naRawBody) return finish(req._naRawBody, req._naRawBody.length > MAX_BODY);   // already read by the host (api/index.js)
-    let size = 0, tooBig = Number(req.headers['content-length']) > MAX_BODY; const chunks = [];
+    if (req._naRawBody) return finish(req._naRawBody, req._naRawBody.length > MAX);   // already read by the host (api/index.js)
+    let size = 0, tooBig = Number(req.headers['content-length']) > MAX; const chunks = [];
     // Past the limit, keep reading and discard, so the 413 reaches the client instead of a reset connection
     // (the server's requestTimeout still bounds how long a sender can keep going)
     req.on('data', c => {
       size += c.length;
-      if (size > MAX_BODY) tooBig = true;
+      if (size > MAX) tooBig = true;
       if (!tooBig) chunks.push(c);
     });
     req.on('end', () => finish(Buffer.concat(chunks), tooBig));
