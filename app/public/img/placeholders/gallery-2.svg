@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Illustration: a garden with flowers and a watering can">
+  <!-- Placeholder for img/gallery-2.jpg (1200 x 900). Replace by adding gallery-2.jpg to app/public/img. -->
+  <rect width="1200" height="900" fill="#E2F2EE"/>
+  <circle cx="200" cy="170" r="90" fill="#F5C243"/>
+  <path d="M0 640 C 300 580, 800 610, 1200 570 L1200 900 L0 900 Z" fill="#5FB79A"/>
+  <path d="M0 760 C 400 720, 800 760, 1200 720 L1200 900 L0 900 Z" fill="#2F9479"/>
+  <g stroke="#2F7A4F" stroke-width="10" stroke-linecap="round"><path d="M380 640 V 470"/><path d="M520 650 V 420"/><path d="M660 640 V 500"/></g>
+  <g><circle cx="380" cy="450" r="46" fill="#F08A6C"/><circle cx="380" cy="450" r="16" fill="#F5C243"/></g>
+  <g><circle cx="520" cy="400" r="52" fill="#F5C243"/><circle cx="520" cy="400" r="18" fill="#F08A6C"/></g>
+  <g><circle cx="660" cy="480" r="42" fill="#FFFFFF"/><circle cx="660" cy="480" r="15" fill="#F5C243"/></g>
+  <!-- watering can -->
+  <g transform="translate(800 470)">
+    <rect x="0" y="40" width="190" height="150" rx="28" fill="#0F766E"/>
+    <path d="M190 80 L290 20 L300 40 L205 110 Z" fill="#0F766E"/>
+    <path d="M30 40 C 30 -20, 160 -20, 160 40" fill="none" stroke="#0F766E" stroke-width="18"/>
+    <g fill="#9ED7FF"><circle cx="320" cy="60" r="8"/><circle cx="335" cy="95" r="7"/><circle cx="310" cy="120" r="6"/></g>
+  </g>
+</svg>
