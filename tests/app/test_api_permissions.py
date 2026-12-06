@@ -11,6 +11,8 @@ P1 = {'owner', 'sup_rh', 'floater'}                                             
 RH_ADMIN = {'owner', 'sup_rh'}
 MK_ADMIN = {'owner', 'sup_mk'}
 TODAY, PAST = '2026-11-23', '2026-11-20'
+import base64
+JPEG_B64 = base64.b64encode(b'\xff\xd8\xff\xe0' + b'\x00' * 600 + b'\xff\xd9').decode()
 
 
 @pytest.fixture(scope='module')
@@ -36,6 +38,8 @@ def rec(srv, who, ids):
     contact = lambda cid: o.get('/api/contacts?child=' + cid).json[0]['id']
     en = lambda cid: o.get('/api/enrollments?child=' + cid).json[-1]['id'] if cid != mk else None
     shift = o.post('/api/staff-attendance/clock-in', {'roomId': 'rh-t2', 'userId': 'u-t-rh-t2b'}).json['id']
+    for cid in (t1, p1, mk):   # profile photos to read (a tiny JPEG: the server checks the first bytes)
+        assert o.put('/api/children/%s/photo' % cid, {'data': JPEG_B64}).status == 200
     return {'shift': shift, 't1': t1, 'p1': p1, 'mk': mk, 'e_t1': e('rh-t1'), 'e_p1': e('rh-p1'), 'c_t1': contact(t1), 'c_mk': o.get('/api/contacts?child=' + mk).json[0]['id'],
             'en_t1': o.get('/api/enrollments?child=' + t1).json[-1]['id'], 'en_mk': o.get('/api/enrollments?child=' + mk).json[-1]['id']}
 
@@ -62,6 +66,9 @@ READS = [
     ('/api/children/{p1}', P1),
     ('/api/children/{mk}', MK_ADMIN),
     ('/api/children/{t1}/timeline', T1),
+    ('/api/children/{t1}/photo', T1),
+    ('/api/children/{p1}/photo', P1),
+    ('/api/children/{mk}/photo', MK_ADMIN),
     ('/api/children/{t1}/timeline?date=' + PAST, RH_ADMIN),
     ('/api/enrollments?location=rh', RH_ADMIN),
     ('/api/enrollments?child={t1}', RH_ADMIN),
@@ -189,6 +196,10 @@ def denied_writes(rec):
         ('POST', '/api/setup/demo', {'action': 'remove'}, set(ROLES) - {'owner'}),
         ('POST', '/api/setup/demo', {'action': 'load'}, set(ROLES) - {'owner'}),
         ('PATCH', '/api/staff-attendance/{shift}', {'reason': 'x', 'in': '07:00'}, NOT_RH_ADMIN),
+        ('PUT', '/api/children/{t1}/photo', {'data': JPEG_B64}, NOT_T1 | {'tablet'}),       # a tablet needs a PIN
+        ('DELETE', '/api/children/{t1}/photo', None, NOT_T1 | {'tablet'}),
+        ('PUT', '/api/children/{p1}/photo', {'data': JPEG_B64}, set(ROLES) - P1),
+        ('DELETE', '/api/children/{mk}/photo', None, set(ROLES) - MK_ADMIN),
         ('POST', '/api/entries/nap-end', {'childIds': ['{p1}']}, {'tablet', 'anon'}),   # others get a per-child "no sleep in progress"; a sleeping child of another room is refused (test_sleep_*)
         ('POST', '/api/attendance/undo', {'childId': '{p1}'}, {'teacher', 'assistant', 'tablet', 'tablet_pin', 'sup_mk', 'anon'}),
         ('PATCH', '/api/attendance/2026-11-23_{mk}', {'reason': 'x', 'status': 'none'}, set(ROLES) - MK_ADMIN),
