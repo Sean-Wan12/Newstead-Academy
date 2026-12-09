@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* One calm palette for the whole app. Spacing rhythm: 4 / 8 / 16 / 24 / 32 px. */
+@layer base {
+  :root {
+    --background: 40 20% 98%;
+    --foreground: 24 10% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 24 10% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 10% 12%;
+    --primary: 172 50% 32%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 40 15% 93%;
+    --secondary-foreground: 24 10% 12%;
+    --muted: 40 15% 94%;
+    --muted-foreground: 24 6% 42%;
+    --accent: 172 30% 92%;
+    --accent-foreground: 172 50% 22%;
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 55% 36%;
+    --success-foreground: 0 0% 100%;
+    --warning: 36 90% 50%;
+    --warning-foreground: 24 10% 12%;
+    --border: 40 12% 88%;
+    --input: 40 12% 85%;
+    --ring: 172 50% 32%;
+    --radius: 0.875rem;
+  }
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground antialiased; }
+  h1 { @apply text-2xl font-semibold tracking-tight; }
+  h2 { @apply text-lg font-semibold; }
+}
