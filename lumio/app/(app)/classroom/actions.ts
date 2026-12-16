@@ -9,11 +9,12 @@ import type { Enums, Json } from "@/types/database";
 // These return a short error string for the toast, or nothing on success.
 type Result = { error?: string };
 
+const SIGNED_OUT: Result = { error: "You've been signed out. Sign in again to save." };
+
 async function session() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Signed out");
-  return { supabase, user };
+  return user ? { supabase, user } : null;
 }
 
 function done(error?: { message: string } | null): Result {
@@ -21,12 +22,14 @@ function done(error?: { message: string } | null): Result {
     console.error(error);
     return { error: "Couldn't save. Try again." };
   }
-  revalidatePath("/classroom");
+  revalidatePath("/", "layout");
   return {};
 }
 
 export async function checkIn(childId: string, classroomId: string): Promise<Result> {
-  const { supabase } = await session();
+  const s = await session();
+  if (!s) return SIGNED_OUT;
+  const { supabase } = s;
   const now = new Date().toISOString();
   const { data: existing } = await supabase
     .from("attendance_logs")
@@ -50,7 +53,9 @@ export async function checkIn(childId: string, classroomId: string): Promise<Res
 }
 
 export async function checkOut(childId: string): Promise<Result> {
-  const { supabase } = await session();
+  const s = await session();
+  if (!s) return SIGNED_OUT;
+  const { supabase } = s;
   const { error } = await supabase
     .from("attendance_logs")
     .update({ status: "checked_out", check_out_at: new Date().toISOString() })
@@ -61,7 +66,9 @@ export async function checkOut(childId: string): Promise<Result> {
 }
 
 export async function joinRoom(classroomId: string): Promise<Result> {
-  const { supabase, user } = await session();
+  const s = await session();
+  if (!s) return SIGNED_OUT;
+  const { supabase, user } = s;
   // Leave any room first: one open shift per person.
   await supabase
     .from("staff_shifts")
@@ -73,7 +80,9 @@ export async function joinRoom(classroomId: string): Promise<Result> {
 }
 
 export async function leaveRoom(): Promise<Result> {
-  const { supabase, user } = await session();
+  const s = await session();
+  if (!s) return SIGNED_OUT;
+  const { supabase, user } = s;
   const { error } = await supabase
     .from("staff_shifts")
     .update({ ended_at: new Date().toISOString() })
@@ -92,7 +101,9 @@ export async function logActivity(input: {
   notes?: string;
   mediaPath?: string;
 }): Promise<Result> {
-  const { supabase, user } = await session();
+  const s = await session();
+  if (!s) return SIGNED_OUT;
+  const { supabase, user } = s;
   if (!LOGGABLE.includes(input.type)) return { error: "Not allowed." };
 
   const media: string[] = [];
@@ -118,7 +129,9 @@ export async function logActivity(input: {
 }
 
 export async function startNap(childId: string, classroomId: string): Promise<Result> {
-  const { supabase, user } = await session();
+  const s = await session();
+  if (!s) return SIGNED_OUT;
+  const { supabase, user } = s;
   const { error } = await supabase.from("daily_activities").insert({
     child_id: childId,
     classroom_id: classroomId,
@@ -130,7 +143,9 @@ export async function startNap(childId: string, classroomId: string): Promise<Re
 }
 
 export async function endNap(activityId: string): Promise<Result> {
-  const { supabase } = await session();
+  const s = await session();
+  if (!s) return SIGNED_OUT;
+  const { supabase } = s;
   const { data: nap } = await supabase
     .from("daily_activities")
     .select("details")

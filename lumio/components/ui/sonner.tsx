@@ -1,16 +1,22 @@
 "use client";
 
-// Toasts. Use: import { toast } from "sonner"; toast.success("Checked in");
+import { CircleAlert, CircleCheck } from "lucide-react";
 import { Toaster as Sonner } from "sonner";
 
+// Toasts are raised by useAction in lib/use-action.ts.
 export function Toaster() {
   return (
     <Sonner
-      position="top-center"
+      position="bottom-center"
+      style={{ fontFamily: "inherit" }}
+      icons={{ success: <CircleCheck />, error: <CircleAlert /> }}
       toastOptions={{
+        unstyled: true,
         classNames: {
-          toast: "rounded-xl border bg-card text-card-foreground shadow-md",
-          description: "text-muted-foreground",
+          toast: "flex w-full items-center gap-3 rounded-control px-4 py-3.5 text-[0.9375rem] font-medium leading-snug text-white shadow-panel",
+          success: "bg-primary-deep",
+          error: "bg-destructive",
+          icon: "shrink-0",
         },
       }}
     />

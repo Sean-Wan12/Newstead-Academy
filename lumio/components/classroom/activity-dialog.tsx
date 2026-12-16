@@ -1,163 +1,177 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Camera, Droplet, Loader2, Moon, Sun, Utensils } from "lucide-react";
+import { Camera, Droplet, Loader2, Moon, StickyNote, Sun, TriangleAlert, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { useAction, type ActionResult } from "@/lib/use-action";
 import { formatTime, torontoHour } from "@/lib/dates";
 import { compressPhoto } from "@/lib/compress";
 import { createClient } from "@/utils/supabase/client";
 import { endNap, logActivity, startNap } from "@/app/(app)/classroom/actions";
 import type { RosterChild } from "./roster";
 
-type Props = { child: RosterChild; classroomId: string; onClose: () => void };
-type Result = { error?: string };
+type Run = ReturnType<typeof useAction>["run"];
+type TabProps = { child: RosterChild; classroomId: string; pending: boolean; run: Run; done: () => void };
+
+const TABS = [
+  { value: "meal", label: "Meal", Icon: Utensils, Panel: MealTab },
+  { value: "nap", label: "Nap", Icon: Moon, Panel: NapTab },
+  { value: "diaper", label: "Diaper", Icon: Droplet, Panel: DiaperTab },
+  { value: "photo", label: "Photo", Icon: Camera, Panel: PhotoTab },
+  { value: "note", label: "Note", Icon: StickyNote, Panel: NoteTab },
+] as const;
 
 const MEALS = ["Breakfast", "Lunch", "Snack"] as const;
 const AMOUNTS = ["All", "Most", "Some", "None"] as const;
+const DIAPERS = ["Wet", "BM", "Both"] as const;
 
-function defaultMeal() {
+function mealForNow() {
   const h = torontoHour();
   return h < 10 ? "Breakfast" : h < 14 ? "Lunch" : "Snack";
 }
 
-export function ActivityDialog({ child, classroomId, onClose }: Props) {
-  const [pending, start] = useTransition();
+export function ActivityDialog({ child, classroomId, onClose }: { child: RosterChild; classroomId: string; onClose: () => void }) {
+  // Closing happens in two steps so the panel can animate away before it is removed.
+  const [open, setOpen] = useState(true);
+  const opener = useRef<Element | null>(null);
+  const { pending, run } = useAction();
+  const tab: TabProps = { child, classroomId, pending, run, done: () => setOpen(false) };
 
-  // Runs an action, shows a toast, closes on success.
-  const run = (fn: () => Promise<Result>, success: string) =>
-    start(async () => {
-      const r = await fn();
-      if (r.error) return void toast.error(r.error);
-      toast.success(success);
-      onClose();
-    });
+  useEffect(() => {
+    if (open) return;
+    const timer = setTimeout(onClose, 200);
+    return () => clearTimeout(timer);
+  }, [open, onClose]);
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{child.first_name} {child.last_name}</DialogTitle>
-        </DialogHeader>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        aria-describedby={undefined}
+        onOpenAutoFocus={() => (opener.current = document.activeElement)}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          if (opener.current instanceof HTMLElement) opener.current.focus();
+        }}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <DialogTitle className="text-2xl font-semibold tracking-[-0.03em] [overflow-wrap:anywhere]">
+              Log for {child.first_name}
+            </DialogTitle>
+            {child.allergies && (
+              <p className="mt-1 flex items-start gap-1.5 font-semibold leading-snug text-destructive">
+                <TriangleAlert className="mt-0.5 size-4" />
+                Allergies: {child.allergies}
+              </p>
+            )}
+          </div>
+          <DialogCloseButton className="-mr-2 -mt-1.5" />
+        </div>
 
-        <Tabs defaultValue="meal">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="meal" aria-label="Meal"><Utensils /></TabsTrigger>
-            <TabsTrigger value="nap" aria-label="Nap"><Moon /></TabsTrigger>
-            <TabsTrigger value="bathroom" aria-label="Bathroom"><Droplet /></TabsTrigger>
-            <TabsTrigger value="photo" aria-label="Photo or note"><Camera /></TabsTrigger>
+        <Tabs defaultValue={child.openNap ? "nap" : "meal"} className="mt-5">
+          <TabsList aria-label="What to log">
+            {TABS.map(({ value, label, Icon }) => (
+              <TabsTrigger key={value} value={value} className="min-h-14 flex-1 flex-col gap-0.5 px-1 text-sm">
+                <Icon />
+                {label}
+              </TabsTrigger>
+            ))}
           </TabsList>
-
-          <TabsContent value="meal">
-            <MealTab
-              disabled={pending}
-              onSave={(meal, amount) =>
-                run(
-                  () => logActivity({ childId: child.id, classroomId, type: "meal", details: { meal, amount } }),
-                  `${meal}: ${amount}`
-                )
-              }
-            />
-          </TabsContent>
-
-          <TabsContent value="nap">
-            <div className="flex flex-col items-center gap-4 py-4">
-              {child.openNap && (
-                <p className="text-sm text-muted-foreground">Asleep since {formatTime(child.openNap.start)}</p>
-              )}
-              <Button
-                size="lg"
-                className="w-full"
-                disabled={pending}
-                variant={child.openNap ? "outline" : "default"}
-                onClick={() =>
-                  child.openNap
-                    ? run(() => endNap(child.openNap!.id), "Nap ended")
-                    : run(() => startNap(child.id, classroomId), "Nap started")
-                }
-              >
-                {child.openNap ? <Sun /> : <Moon />}
-                {child.openNap ? "End nap" : "Start nap"}
-              </Button>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="bathroom">
-            <div className="flex flex-col gap-4">
-              <Label>Diaper</Label>
-              <div className="grid grid-cols-3 gap-2">
-                {(["Wet", "BM", "Both"] as const).map((kind) => (
-                  <Button
-                    key={kind}
-                    variant="outline"
-                    size="lg"
-                    disabled={pending}
-                    onClick={() =>
-                      run(
-                        () => logActivity({ childId: child.id, classroomId, type: "bathroom", details: { method: "diaper", kind } }),
-                        `Diaper: ${kind}`
-                      )
-                    }
-                  >
-                    {kind}
-                  </Button>
-                ))}
-              </div>
-              <Button
-                variant="outline"
-                size="lg"
-                disabled={pending}
-                onClick={() =>
-                  run(
-                    () => logActivity({ childId: child.id, classroomId, type: "bathroom", details: { method: "potty" } }),
-                    "Potty"
-                  )
-                }
-              >
-                Potty
-              </Button>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="photo">
-            <PhotoTab child={child} classroomId={classroomId} onDone={onClose} />
-          </TabsContent>
+          {TABS.map(({ value, Panel }) => (
+            <TabsContent key={value} value={value} className="min-h-[13.5rem]">
+              <Panel {...tab} />
+            </TabsContent>
+          ))}
         </Tabs>
       </DialogContent>
     </Dialog>
   );
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm font-medium text-muted-foreground">{children}</p>;
-}
-
-function MealTab({ disabled, onSave }: { disabled: boolean; onSave: (meal: string, amount: string) => void }) {
-  const [meal, setMeal] = useState<string>(defaultMeal());
+function MealTab({ child, classroomId, pending, run, done }: TabProps) {
+  const [meal, setMeal] = useState<(typeof MEALS)[number]>(mealForNow);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-3 gap-2">
-        {MEALS.map((m) => (
-          <Button
-            key={m}
-            variant={meal === m ? "default" : "outline"}
-            onClick={() => setMeal(m)}
-            disabled={disabled}
-          >
-            {m}
-          </Button>
-        ))}
-      </div>
-      <Label>How much?</Label>
-      <div className="grid grid-cols-2 gap-2">
-        {AMOUNTS.map((a) => (
-          <Button key={a} variant="outline" size="lg" disabled={disabled} onClick={() => onSave(meal, a)}>
-            {a}
+    <div className="flex flex-col gap-5">
+      <Segmented label="Meal" options={MEALS.map((m) => ({ value: m, label: m }))} value={meal} onValueChange={setMeal} />
+      <Choices
+        question={`How much did ${child.first_name} eat?`}
+        options={AMOUNTS}
+        disabled={pending}
+        className="grid-cols-2"
+        onPick={(amount) =>
+          run(
+            () => logActivity({ childId: child.id, classroomId, type: "meal", details: { meal, amount } }),
+            `${meal} saved, ate ${amount.toLowerCase()}`,
+            done
+          )
+        }
+      />
+    </div>
+  );
+}
+
+function NapTab({ child, classroomId, pending, run, done }: TabProps) {
+  const nap = child.openNap;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-lg">{nap ? `${child.first_name} has been asleep since ${formatTime(nap.start)}` : `${child.first_name} is awake`}</p>
+      <Button
+        size="lg"
+        disabled={pending}
+        onClick={() =>
+          nap
+            ? run(() => endNap(nap.id), `${child.first_name}'s nap has ended`, done)
+            : run(() => startNap(child.id, classroomId), `${child.first_name}'s nap has started`, done)
+        }
+      >
+        {pending ? <Loader2 className="animate-spin" /> : nap ? <Sun /> : <Moon />}
+        {nap ? "End nap" : "Start nap"}
+      </Button>
+    </div>
+  );
+}
+
+function DiaperTab({ child, classroomId, pending, run, done }: TabProps) {
+  const save = (details: { method: string; kind?: string }, success: string) =>
+    run(() => logActivity({ childId: child.id, classroomId, type: "bathroom", details }), success, done);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Choices
+        question="Diaper change"
+        options={DIAPERS}
+        disabled={pending}
+        className="grid-cols-3"
+        onPick={(kind) => save({ method: "diaper", kind }, `Diaper saved, ${kind === "BM" ? "BM" : kind.toLowerCase()}`)}
+      />
+      <Choices question="Used the toilet" options={["Potty"]} disabled={pending} onPick={() => save({ method: "potty" }, "Potty saved")} />
+    </div>
+  );
+}
+
+// One tap saves. A group of buttons under the question they answer.
+function Choices<T extends string>({ question, options, disabled, className, onPick }: {
+  question: string;
+  options: readonly T[];
+  disabled: boolean;
+  className?: string;
+  onPick: (option: T) => void;
+}) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id}>
+      <p id={id} className="font-medium">{question}</p>
+      <div className={`mt-2.5 grid gap-2 ${className ?? ""}`}>
+        {options.map((o) => (
+          <Button key={o} variant="outline" size="lg" disabled={disabled} onClick={() => onPick(o)}>
+            {o}
           </Button>
         ))}
       </div>
@@ -165,81 +179,95 @@ function MealTab({ disabled, onSave }: { disabled: boolean; onSave: (meal: strin
   );
 }
 
-function PhotoTab({ child, classroomId, onDone }: { child: RosterChild; classroomId: string; onDone: () => void }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+function NoteField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="font-medium">{label}</label>
+      <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} maxLength={1000} />
+    </div>
+  );
+}
+
+function SaveButton({ label, pending, disabled }: { label: string; pending: boolean; disabled: boolean }) {
+  return (
+    <Button type="submit" size="lg" disabled={pending || disabled}>
+      {pending && <Loader2 className="animate-spin" />}
+      {label}
+    </Button>
+  );
+}
+
+function NoteTab({ child, classroomId, pending, run, done }: TabProps) {
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => logActivity({ childId: child.id, classroomId, type: "note", notes: note }), "Note saved", done);
+      }}
+    >
+      <NoteField label={`Note for ${child.first_name}'s family`} value={note} onChange={setNote} />
+      <SaveButton label="Save note" pending={pending} disabled={!note.trim()} />
+    </form>
+  );
+}
+
+function PhotoTab({ child, classroomId, pending, run, done }: TabProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const [reading, setReading] = useState(false);
+  const [note, setNote] = useState("");
+
+  useEffect(() => () => void (photo && URL.revokeObjectURL(photo.url)), [photo]);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
-    setBusy(true);
+    setReading(true);
     try {
       const small = await compressPhoto(file);
-      setPhoto(small);
-      setPreview(URL.createObjectURL(small));
+      setPhoto({ file: small, url: URL.createObjectURL(small) });
     } catch {
-      toast.error("Couldn't read that photo.");
+      toast.error("Couldn't open that photo. Try another one.");
     } finally {
-      setBusy(false);
+      setReading(false);
     }
   };
 
-  const save = async () => {
-    if (!photo && !note.trim()) return;
-    setBusy(true);
-    try {
-      let mediaPath: string | undefined;
-      if (photo) {
-        mediaPath = `${child.location_id}/${child.id}/${crypto.randomUUID()}.jpg`;
-        const { error } = await createClient()
-          .storage.from("child-media")
-          .upload(mediaPath, photo, { contentType: "image/jpeg", upsert: false });
-        if (error) throw error;
-      }
-      const r = await logActivity({
-        childId: child.id,
-        classroomId,
-        type: photo ? "photo" : "note",
-        notes: note,
-        mediaPath,
-      });
-      if (r.error) throw new Error(r.error);
-      toast.success(photo ? "Photo saved" : "Note saved");
-      onDone();
-    } catch {
-      toast.error("Couldn't save. Try again.");
-      setBusy(false);
-    }
+  const upload = async (): Promise<ActionResult> => {
+    const mediaPath = `${child.location_id}/${child.id}/${crypto.randomUUID()}.jpg`;
+    const { error } = await createClient()
+      .storage.from("child-media")
+      .upload(mediaPath, photo!.file, { contentType: "image/jpeg", upsert: false });
+    if (error) return { error: "Couldn't upload the photo. Try again." };
+    return logActivity({ childId: child.id, classroomId, type: "photo", notes: note, mediaPath });
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => pick(e.target.files?.[0])}
-      />
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        disabled={busy}
-        className={cn(
-          "flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border-2 border-dashed text-muted-foreground",
-          preview && "border-solid"
-        )}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : <Camera className="h-8 w-8" />}
-      </button>
-      <Textarea placeholder="Add a note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
-      <Button size="lg" onClick={save} disabled={busy || (!photo && !note.trim())}>
-        {busy && <Loader2 className="animate-spin" />}
-        Save
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(upload, "Photo saved", done);
+      }}
+    >
+      <input ref={input} type="file" accept="image/*" className="hidden" tabIndex={-1} aria-hidden onChange={(e) => pick(e.target.files?.[0])} />
+      {photo && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo.url} alt={`The photo you picked of ${child.first_name}`} className="max-h-56 w-full rounded-media bg-muted object-contain" />
+      )}
+      <Button variant={photo ? "outline" : "default"} size="lg" disabled={reading || pending} onClick={() => input.current?.click()} type="button">
+        {reading ? <Loader2 className="animate-spin" /> : <Camera />}
+        {photo ? "Choose a different photo" : "Take or choose a photo"}
       </Button>
-    </div>
+      {photo && (
+        <>
+          <NoteField label="Caption, if you like" value={note} onChange={setNote} />
+          <SaveButton label="Save photo" pending={pending} disabled={reading} />
+        </>
+      )}
+    </form>
   );
 }

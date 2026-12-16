@@ -1,31 +1,37 @@
 "use client";
 
-import { useTransition } from "react";
-import { MapPin } from "lucide-react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useEffect, useState } from "react";
+import { Segmented } from "@/components/ui/segmented";
 import { setLocation } from "@/app/actions";
+import { useAction } from "@/lib/use-action";
+import { centreName } from "@/components/centre-name";
 
-type Props = { locations: { id: string; name: string }[]; active: string | null };
+type Props = { locations: { id: string; name: string }[]; active: string | null; className?: string; itemClassName?: string; onSwitched?: () => void };
 
-export function LocationSwitcher({ locations, active }: Props) {
-  const [pending, startTransition] = useTransition();
+// Admins choose whose rooms they see. The pill moves at once and goes back if the change fails.
+export function LocationSwitcher({ locations, active, className, itemClassName, onSwitched }: Props) {
+  const saved = active ?? "all";
+  const [chosen, setChosen] = useState(saved);
+  const { pending, run } = useAction();
+
+  useEffect(() => {
+    if (!pending) setChosen(saved);
+  }, [pending, saved]);
+
+  const options = [{ value: "all", label: "All" }, ...locations.map((l) => ({ value: l.id, label: centreName(l.name) }))];
 
   return (
-    <Select
-      value={active ?? "all"}
-      disabled={pending}
-      onValueChange={(v) => startTransition(() => setLocation(v))}
-    >
-      <SelectTrigger className="h-9 w-auto min-w-44 gap-2" aria-label="Location">
-        <MapPin className="h-4 w-4 text-muted-foreground" />
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">All locations</SelectItem>
-        {locations.map((l) => (
-          <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Segmented
+      label="Centre"
+      className={className}
+      itemClassName={itemClassName}
+      options={options}
+      value={chosen}
+      onValueChange={(id) => {
+        setChosen(id);
+        const name = options.find((o) => o.value === id)!.label;
+        run(() => setLocation(id), id === "all" ? "Showing both centres" : `Showing ${name}`, onSwitched);
+      }}
+    />
   );
 }

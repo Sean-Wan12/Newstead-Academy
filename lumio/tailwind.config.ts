@@ -1,30 +1,41 @@
 import type { Config } from "tailwindcss";
 import animate from "tailwindcss-animate";
 
+const token = (name: string) => `hsl(var(--${name}) / <alpha-value>)`;
+
 export default {
-  darkMode: ["class"],
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
   theme: {
-    container: { center: true, padding: "1.5rem", screens: { "2xl": "1200px" } },
+    container: { center: true, padding: "clamp(1rem, 3vw, 1.5rem)", screens: { "2xl": "1248px" } },
     extend: {
       colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        primary: { DEFAULT: "hsl(var(--primary))", foreground: "hsl(var(--primary-foreground))" },
-        secondary: { DEFAULT: "hsl(var(--secondary))", foreground: "hsl(var(--secondary-foreground))" },
-        muted: { DEFAULT: "hsl(var(--muted))", foreground: "hsl(var(--muted-foreground))" },
-        accent: { DEFAULT: "hsl(var(--accent))", foreground: "hsl(var(--accent-foreground))" },
-        destructive: { DEFAULT: "hsl(var(--destructive))", foreground: "hsl(var(--destructive-foreground))" },
-        success: { DEFAULT: "hsl(var(--success))", foreground: "hsl(var(--success-foreground))" },
-        warning: { DEFAULT: "hsl(var(--warning))", foreground: "hsl(var(--warning-foreground))" },
-        card: { DEFAULT: "hsl(var(--card))", foreground: "hsl(var(--card-foreground))" },
-        popover: { DEFAULT: "hsl(var(--popover))", foreground: "hsl(var(--popover-foreground))" },
+        border: token("border"),
+        input: token("input"),
+        ring: token("ring"),
+        background: token("background"),
+        foreground: token("foreground"),
+        primary: { DEFAULT: token("primary"), foreground: token("primary-foreground"), deep: token("primary-deep") },
+        secondary: { DEFAULT: token("secondary"), foreground: token("secondary-foreground") },
+        muted: { DEFAULT: token("muted"), foreground: token("muted-foreground") },
+        destructive: { DEFAULT: token("destructive"), foreground: token("destructive-foreground") },
+        // One colour per kind of moment on the day line.
+        line: {
+          day: token("primary"),
+          meal: token("line-meal"),
+          nap: token("line-nap"),
+          bathroom: token("line-bathroom"),
+          photo: token("line-photo"),
+          note: token("line-note"),
+          incident: token("destructive"),
+        },
       },
-      borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 4px)", sm: "calc(var(--radius) - 8px)" },
+      // Radius says what a thing is: full = a choice, control = a button or field, panel = a floating surface.
+      borderRadius: { control: "0.625rem", media: "0.75rem", panel: "1.25rem" },
+      boxShadow: { panel: "0 1px 2px hsl(180 15% 13% / 0.06), 0 28px 64px -20px hsl(180 25% 20% / 0.28)" },
       fontFamily: { sans: ["var(--font-sans)", "system-ui", "sans-serif"] },
+      spacing: { header: "4.5rem" },
+      keyframes: { draw: { from: { strokeDashoffset: "1" }, to: { strokeDashoffset: "0" } } },
+      animation: { draw: "draw 900ms cubic-bezier(0.3, 0, 0.2, 1) both" },
     },
   },
   plugins: [animate],

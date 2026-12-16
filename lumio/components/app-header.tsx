@@ -1,50 +1,33 @@
-import { LogOut, MapPin } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/logo";
-import { LocationSwitcher } from "@/components/location-switcher";
+import { MobileMenu } from "@/components/mobile-menu";
 import { signOut } from "@/app/actions";
 import { ROLE_LABEL } from "@/lib/roles";
-import type { Role } from "@/types/database";
+import type { ShellProps } from "@/lib/shell";
+import { cn } from "@/lib/utils";
 
-type Props = {
-  name: string | null;
-  role: Role;
-  locations: { id: string; name: string }[];
-  activeLocation: string | null;
-};
-
-export function AppHeader({ name, role, locations, activeLocation }: Props) {
-  const ownLocation = locations.find((l) => l.id === activeLocation)?.name;
+// On phones, everyone's top bar. On wider screens staff have the sidebar instead, so only parents see it.
+export function AppHeader(props: ShellProps) {
+  const { name, role } = props;
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-card/90 backdrop-blur">
-      <div className="container flex h-16 items-center gap-4">
+    <header className={cn("sticky top-0 z-40 border-b bg-background", role !== "parent" && "md:hidden")}>
+      <div className="container flex h-header items-center gap-3">
         <Logo />
-
-        <div className="ml-auto flex items-center gap-3">
-          {role === "admin" ? (
-            <LocationSwitcher locations={locations} active={activeLocation} />
-          ) : (
-            ownLocation && (
-              <span className="hidden items-center gap-1.5 text-sm text-muted-foreground sm:flex">
-                <MapPin className="h-4 w-4" />
-                {ownLocation}
-              </span>
-            )
-          )}
-
-          <div className="hidden items-center gap-2 md:flex">
-            <span className="text-sm">{name}</span>
-            <Badge variant="secondary">{ROLE_LABEL[role]}</Badge>
-          </div>
-
+        <div className="ml-auto hidden items-center gap-5 md:flex">
+          <p className="text-right text-[0.9375rem] leading-tight">
+            <span className="block font-medium">{name}</span>
+            <span className="block text-sm text-muted-foreground">{ROLE_LABEL[role]}</span>
+          </p>
           <form action={signOut}>
-            <Button variant="ghost" size="icon" type="submit" aria-label="Sign out">
+            <Button variant="ghost" type="submit" className="px-3">
               <LogOut />
+              Sign out
             </Button>
           </form>
         </div>
+        <MobileMenu {...props} />
       </div>
     </header>
   );
