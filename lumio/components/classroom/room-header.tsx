@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CircleCheck, NotebookPen, TriangleAlert, UserRoundCheck } from "lucide-react";
+import { CircleCheck, List as ListIcon, NotebookPen, TriangleAlert, UserRoundCheck } from "lucide-react";
 import { useHere } from "@/components/link-tabs";
 import { Pill, segmentClass, trayClass } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
@@ -83,12 +83,13 @@ function InRoomSwitch({ room, inThisRoom }: { room: Room; inThisRoom: boolean })
 const PAGES = [
   { path: "", label: "Attendance", Icon: UserRoundCheck },
   { path: "/day", label: "Daily log", Icon: NotebookPen },
+  { path: "/list", label: "Class list", Icon: ListIcon },
 ];
 
 function RoomTabs({ roomId }: { roomId: string }) {
   const { path, here, press } = useHere();
   return (
-    <nav aria-label="Room" data-tray className={cn(trayClass, "self-start")}>
+    <nav aria-label="Room" data-tray className={cn(trayClass, "max-w-full self-start")}>
       <Pill />
       {PAGES.map(({ path: end, label, Icon }) => {
         const href = `/classroom/${roomId}${end}`;
@@ -99,7 +100,7 @@ function RoomTabs({ roomId }: { roomId: string }) {
             aria-current={path === href ? "page" : undefined}
             data-state={here === href ? "active" : "inactive"}
             onClick={press(href)}
-            className={segmentClass}
+            className={cn(segmentClass, "max-sm:px-2.5 max-sm:[&_svg]:hidden")}
           >
             <Icon />
             {label}

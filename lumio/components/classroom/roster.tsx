@@ -138,7 +138,9 @@ const shortName = (c: RosterChild) => `${c.first_name} ${c.last_name[0] ?? ""}.`
 function Who({ child, status, asleep }: { child: RosterChild; status?: string; asleep?: boolean }) {
   return (
     <div className="min-w-0">
-      <p className="text-lg font-semibold leading-snug tracking-[-0.015em] [overflow-wrap:anywhere]">{shortName(child)}</p>
+      <p className="text-lg font-semibold leading-snug tracking-[-0.015em] [overflow-wrap:anywhere]">
+        <Link href={`/children/${child.id}`} className="rounded-control underline-offset-4 hover:underline">{shortName(child)}</Link>
+      </p>
       {status && (
         <p className={cn("flex items-center gap-1.5 text-[0.9375rem]", asleep ? "text-line-nap" : "text-muted-foreground")}>
           {asleep && <Moon className="size-4" />}

@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, LayoutList } from "lucide-react";
+import { ChevronDown, Baby, LayoutList } from "lucide-react";
 import { Pill } from "@/components/ui/segmented";
 import { useHere } from "@/components/link-tabs";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ const short = (name: string) => {
 
 type Props = { overview: boolean; centres: NavCentre[]; folded?: boolean; onGo?: () => void };
 
-// Overview, then a tab for every class. Links sit side by side in the tray so one pill can slide between all of them.
+// Overview and Children, then a tab for every class. Links sit side by side in the tray so one pill can slide between all of them.
 export function SideNav({ overview, centres, folded = false, onGo }: Props) {
   const { here, press } = useHere();
   const [closed, setClosed] = useState<string[]>([]);
@@ -45,6 +45,12 @@ export function SideNav({ overview, centres, folded = false, onGo }: Props) {
         <Link {...item("/admin", here === "/admin")} aria-label={folded ? "Overview" : undefined} title={folded ? "Overview" : undefined}>
           <LayoutList />
           {!folded && "Overview"}
+        </Link>
+      )}
+      {overview && (
+        <Link {...item("/children", here === "/children" || here.startsWith("/children/"))} aria-label={folded ? "Children" : undefined} title={folded ? "Children" : undefined}>
+          <Baby />
+          {!folded && "Children"}
         </Link>
       )}
 

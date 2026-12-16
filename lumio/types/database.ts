@@ -62,6 +62,49 @@ export type Database = {
           { foreignKeyName: "attendance_logs_location_id_fkey"; columns: ["location_id"]; isOneToOne: false; referencedRelation: "locations"; referencedColumns: ["id"] },
         ]
       }
+      child_contacts: {
+        Row: {
+          can_pick_up: boolean
+          child_id: string
+          created_at: string
+          email: string | null
+          id: string
+          is_emergency: boolean
+          location_id: string
+          name: string
+          phone: string | null
+          relationship: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          can_pick_up?: boolean
+          child_id: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          is_emergency?: boolean
+          location_id?: string // filled from the child by a database trigger
+          name: string
+          phone?: string | null
+          relationship?: string | null
+        }
+        Update: {
+          can_pick_up?: boolean
+          child_id?: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          is_emergency?: boolean
+          location_id?: string
+          name?: string
+          phone?: string | null
+          relationship?: string | null
+        }
+        Relationships: [
+          { foreignKeyName: "child_contacts_child_id_fkey"; columns: ["child_id"]; isOneToOne: false; referencedRelation: "children"; referencedColumns: ["id"] },
+          { foreignKeyName: "child_contacts_location_id_fkey"; columns: ["location_id"]; isOneToOne: false; referencedRelation: "locations"; referencedColumns: ["id"] },
+        ]
+      }
       children: {
         Row: {
           allergies: string | null
@@ -69,12 +112,14 @@ export type Database = {
           classroom_id: string | null
           created_at: string
           dob: string
+          end_date: string | null
           first_name: string
           id: string
           is_active: boolean
           last_name: string
           location_id: string
           medical_notes: string | null
+          start_date: string | null
         }
         ComputedFields: never
         Insert: {
@@ -83,12 +128,14 @@ export type Database = {
           classroom_id?: string | null
           created_at?: string
           dob: string
+          end_date?: string | null
           first_name: string
           id?: string
           is_active?: boolean
           last_name: string
           location_id: string
           medical_notes?: string | null
+          start_date?: string | null
         }
         Update: {
           allergies?: string | null
@@ -96,12 +143,14 @@ export type Database = {
           classroom_id?: string | null
           created_at?: string
           dob?: string
+          end_date?: string | null
           first_name?: string
           id?: string
           is_active?: boolean
           last_name?: string
           location_id?: string
           medical_notes?: string | null
+          start_date?: string | null
         }
         Relationships: [
           { foreignKeyName: "children_classroom_id_fkey"; columns: ["classroom_id"]; isOneToOne: false; referencedRelation: "classrooms"; referencedColumns: ["id"] },
